@@ -1,0 +1,14 @@
+[package]
+name = "peasystem"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gpui = "0.3.0"
+gpui_platform = "0.3.0"
+jiff = "0.2" # gpui đã dùng sẵn, không tăng thêm đáng kể
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
