@@ -1,7 +1,9 @@
 //! Dữ liệu và cách tính lịch, không phụ thuộc giao diện.
-use jiff::{ToSpan, Zoned};
+use jiff::{Zoned, civil::Date};
 
+const DAY_MIN: i32 = 24 * 60;
 const MAX_DURATION_MIN: i32 = 99 * 60 + 59;
+pub const WEEKDAYS: [&str; 7] = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum PowerAction {
@@ -56,11 +58,29 @@ impl Mode {
     }
 }
 
+/// Các ô số gõ được.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Field {
+    Hour,
+    Minute,
+    Remind,
+}
+
+impl Field {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Hour => "hour",
+            Self::Minute => "minute",
+            Self::Remind => "remind-min",
+        }
+    }
+}
+
 pub struct Schedule {
     pub action: PowerAction,
     pub mode: Mode,
-    /// Số ngày tính từ hôm nay (chế độ Thời điểm).
-    pub day_offset: i32,
+    /// Ngày đã chọn (chế độ Thời điểm).
+    pub date: Date,
     /// Phút trong ngày (Thời điểm, Lặp lại).
     pub at_min: i32,
     pub countdown_min: i32,
@@ -77,7 +97,7 @@ impl Default for Schedule {
         Self {
             action: PowerAction::Shutdown,
             mode: Mode::Countdown,
-            day_offset: 0,
+            date: Zoned::now().date(),
             at_min: 23 * 60,
             countdown_min: 60,
             idle_min: 30,
@@ -90,27 +110,71 @@ impl Default for Schedule {
 }
 
 impl Schedule {
-    pub fn add_at(&mut self, minutes: i32) {
-        self.at_min = (self.at_min + minutes).rem_euclid(24 * 60);
+    /// Giờ trên đồng hồ (khác với khoảng thời gian).
+    fn wall_clock(&self) -> bool {
+        matches!(self.mode, Mode::At | Mode::Repeat)
     }
 
-    pub fn add_countdown(&mut self, minutes: i32) {
-        self.countdown_min = (self.countdown_min + minutes).clamp(1, MAX_DURATION_MIN);
+    /// Giá trị (tính bằng phút) mà hai ô giờ/phút đang chỉnh.
+    fn minutes(&mut self) -> &mut i32 {
+        match self.mode {
+            Mode::At | Mode::Repeat => &mut self.at_min,
+            Mode::Countdown => &mut self.countdown_min,
+            Mode::Idle => &mut self.idle_min,
+        }
     }
 
-    pub fn add_idle(&mut self, minutes: i32) {
-        self.idle_min = (self.idle_min + minutes).clamp(1, MAX_DURATION_MIN);
+    pub fn value(&self, field: Field) -> i32 {
+        let total = match self.mode {
+            Mode::At | Mode::Repeat => self.at_min,
+            Mode::Countdown => self.countdown_min,
+            Mode::Idle => self.idle_min,
+        };
+        match field {
+            Field::Hour => total / 60,
+            Field::Minute => total % 60,
+            Field::Remind => self.remind_min,
+        }
     }
 
-    pub fn date_label(&self, now: &Zoned) -> String {
-        match self.day_offset {
-            0 => "Hôm nay".into(),
-            1 => "Ngày mai".into(),
-            n => now
-                .date()
-                .saturating_add(i64::from(n).days())
-                .strftime("%d/%m/%Y")
-                .to_string(),
+    /// Đặt giá trị gõ từ bàn phím.
+    pub fn set(&mut self, field: Field, value: i32) {
+        let max_hour = if self.wall_clock() { 23 } else { 99 };
+        match field {
+            Field::Remind => self.remind_min = value.clamp(1, 60),
+            Field::Hour => {
+                let total = self.minutes();
+                *total = value.clamp(0, max_hour) * 60 + *total % 60;
+            }
+            Field::Minute => {
+                let total = self.minutes();
+                *total = *total / 60 * 60 + value.clamp(0, 59);
+            }
+        }
+    }
+
+    /// Tăng giảm bằng nút −/+ hoặc phím mũi tên.
+    pub fn step(&mut self, field: Field, delta: i32) {
+        if field == Field::Remind {
+            self.remind_min = (self.remind_min + delta).clamp(1, 60);
+            return;
+        }
+        let delta = if field == Field::Hour { delta * 60 } else { delta };
+        let wall_clock = self.wall_clock();
+        let total = self.minutes();
+        *total = if wall_clock {
+            (*total + delta).rem_euclid(DAY_MIN)
+        } else {
+            (*total + delta).clamp(1, MAX_DURATION_MIN)
+        };
+    }
+
+    /// Ô kế tiếp khi bấm Tab.
+    pub fn next_field(&self, field: Field) -> Field {
+        match field {
+            Field::Hour => Field::Minute,
+            Field::Minute if self.remind => Field::Remind,
+            _ => Field::Hour,
         }
     }
 
@@ -123,7 +187,10 @@ impl Schedule {
         let secs = match self.mode {
             Mode::Countdown => i64::from(self.countdown_min) * 60,
             Mode::Idle => i64::from(self.idle_min) * 60,
-            Mode::At => i64::from(self.day_offset) * 86_400 + at_s - now_s,
+            Mode::At => {
+                let days = now.date().until(self.date).ok()?.get_days();
+                i64::from(days) * 86_400 + at_s - now_s
+            }
             Mode::Repeat => {
                 let today = now.weekday().to_monday_zero_offset() as usize;
                 (0..=7usize)
@@ -137,8 +204,9 @@ impl Schedule {
 
     pub fn invalid_reason(&self) -> &'static str {
         match self.mode {
+            Mode::At => "Thời điểm này đã qua, hãy chọn lúc khác",
             Mode::Repeat => "Hãy chọn ít nhất một ngày trong tuần",
-            _ => "Thời điểm này đã qua, hãy chọn lúc khác",
+            _ => "Hãy đặt thời gian lớn hơn 0",
         }
     }
 }

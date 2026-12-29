@@ -1,13 +1,11 @@
 //! Widget dùng chung cho mọi công cụ.
 use std::rc::Rc;
 
-use gpui::{
-    App, ClickEvent, Div, ElementId, SharedString, Stateful, Window, div, prelude::*, px,
-};
+use gpui::{App, ClickEvent, Div, ElementId, SharedString, Stateful, Window, div, prelude::*};
 
 use crate::theme::theme;
 
-/// Ô chọn: dùng cho tab, tác vụ, chế độ, thứ trong tuần.
+/// Ô chọn: dùng cho tab, tác vụ, chế độ, ngày.
 pub fn chip(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -34,7 +32,7 @@ pub fn chip(
 /// `[−] giá trị [+]`; giữ Shift khi bấm để nhảy 10 đơn vị.
 pub fn stepper(
     id: &'static str,
-    value: impl Into<SharedString>,
+    value: impl IntoElement,
     on_step: impl Fn(&i32, &mut Window, &mut App) + 'static,
 ) -> Div {
     let on_step = Rc::new(on_step);
@@ -42,7 +40,7 @@ pub fn stepper(
         let on_step = on_step.clone();
         chip((id, index), label, false)
             .flex_none()
-            .w_8()
+            .w_7()
             .on_click(move |e: &ClickEvent, window, cx| {
                 let step = if e.modifiers().shift { 10 } else { 1 };
                 on_step(&(delta * step), window, cx)
@@ -53,7 +51,7 @@ pub fn stepper(
         .items_center()
         .gap_1()
         .child(button(0, "−", -1))
-        .child(div().min_w(px(68.)).flex().justify_center().text_sm().child(value.into()))
+        .child(value)
         .child(button(1, "+", 1))
 }
 

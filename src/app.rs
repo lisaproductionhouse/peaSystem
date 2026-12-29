@@ -1,7 +1,11 @@
 //! Khung ứng dụng: thanh chọn công cụ + vùng nội dung.
 use gpui::{Context, Entity, Window, div, prelude::*};
 
-use crate::{theme::theme, tools::power::PowerView, ui::chip};
+use crate::{
+    theme::{is_dark, theme, toggle},
+    tools::power::PowerView,
+    ui::chip,
+};
 
 /// Thêm tiện ích mới = thêm một biến thể ở đây và một module trong `tools`.
 #[derive(Clone, Copy, PartialEq)]
@@ -25,7 +29,7 @@ impl Tool {
 
 pub struct Shell {
     tool: Tool,
-    power: Entity<PowerView>,
+    pub power: Entity<PowerView>,
 }
 
 impl Shell {
@@ -63,7 +67,15 @@ impl Render for Shell {
             .p_4()
             .bg(t.bg)
             .text_color(t.text)
-            .child(div().flex().gap_2().children(tabs))
+            .child(div().flex().gap_2().children(tabs).child(
+                chip("theme", if is_dark() { "Sáng" } else { "Tối" }, false)
+                    .flex_none()
+                    .w_12()
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        toggle();
+                        cx.notify();
+                    })),
+            ))
             .child(div().id("page").flex_1().min_h_0().overflow_y_scroll().child(page))
     }
 }

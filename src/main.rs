@@ -3,29 +3,25 @@
 mod app;
 mod theme;
 mod tools;
+mod tray;
 mod ui;
+mod window;
 
-use gpui::{
-    App, Bounds, QuitMode, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px,
-    size,
-};
+use gpui::{App, QuitMode, prelude::*};
 
 fn main() {
     gpui_platform::application()
-        .with_quit_mode(QuitMode::LastWindowClosed)
+        // Tự quyết lúc thoát: đang hẹn giờ thì đóng cửa sổ vẫn chạy trong khay.
+        .with_quit_mode(QuitMode::Explicit)
         .run(|cx: &mut App| {
-            let bounds = Bounds::centered(None, size(px(440.), px(680.)), cx);
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(400.), px(480.))),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("peaSystem".into()),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            };
-            cx.open_window(options, |_, cx| cx.new(app::Shell::new))
-                .detach_and_log_err(cx);
-            cx.activate(true);
+            let shell = cx.new(app::Shell::new);
+            let power = shell.read(cx).power.clone();
+            let alert_shell = shell.clone();
+            cx.subscribe(&power, move |_, _: &tools::power::Alert, cx| {
+                window::show(&alert_shell, cx)
+            })
+            .detach();
+            tray::install(shell.clone(), power, cx).expect("không tạo được biểu tượng khay");
+            window::show(&shell, cx);
         });
 }

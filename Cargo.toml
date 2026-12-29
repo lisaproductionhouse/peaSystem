@@ -7,6 +7,7 @@ edition = "2024"
 gpui = "0.3.0"
 gpui_platform = "0.3.0"
 jiff = "0.2" # gpui đã dùng sẵn, không tăng thêm đáng kể
+tray-icon = "0.28"
 
 [profile.release]
 lto = true
