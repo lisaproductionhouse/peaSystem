@@ -7,12 +7,12 @@ use crate::{app::PowerTimer, theme::Theme};
 pub fn time_fields(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
     let labels = ["HOURS", "MINUTES", "SECONDS"];
 
-    div().flex().gap(px(12.)).children((0..3).map(|i| {
+    div().flex().gap(px(8.)).children((0..3).map(|i| {
         let field = div()
             .id(("time", i))
             .track_focus(&state.focus[i])
             .w_full()
-            .h(px(48.))
+            .h(px(40.))
             .flex()
             .items_center()
             .justify_center()
@@ -21,7 +21,7 @@ pub fn time_fields(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer
             .border_color(theme.border)
             .focus(move |style| style.border_color(theme.accent).bg(theme.accent_soft))
             .cursor_text()
-            .text_size(px(20.))
+            .text_size(px(18.))
             .font_weight(FontWeight::BOLD)
             .on_mouse_down(
                 MouseButton::Left,
@@ -48,10 +48,10 @@ pub fn time_fields(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer
             .flex()
             .flex_col()
             .items_center()
-            .gap(px(4.))
+            .gap(px(2.))
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(px(11.))
                     .text_color(theme.muted)
                     .child(labels[i]),
             )

@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// Distance the swipe knob can travel.
-pub const SWIPE_TRAVEL: f32 = 180.;
+pub const SWIPE_TRAVEL: f32 = 130.;
 
 pub struct PowerTimer {
     pub dark: bool,
@@ -132,7 +132,7 @@ impl Render for PowerTimer {
             .relative()
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(px(6.))
             .child(ui::section_title("ACTION", theme))
             .child(ui::action_grid(self, theme, cx))
             .child(ui::section_title("QUICK PRESETS", theme))
@@ -151,9 +151,9 @@ impl Render for PowerTimer {
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap(px(8.))
-            .px(px(20.))
-            .pt(px(14.))
+            .gap(px(6.))
+            .px(px(12.))
+            .pt(px(10.))
             .child(pickers)
             .child(ui::task_list(self, theme, cx));
 
@@ -196,7 +196,7 @@ impl Render for PowerTimer {
             .font_family("Segoe UI")
             .bg(theme.bg)
             .text_color(theme.text)
-            .child(ui::title_bar(theme))
+            .child(ui::title_bar(theme, ui::header(theme, self.dark, toggle)))
             .child(
                 // Capped so a maximised window does not pull everything apart.
                 div()
@@ -206,11 +206,8 @@ impl Render for PowerTimer {
                     .max_w(px(1100.))
                     .flex()
                     .flex_col()
-                    .gap(px(14.))
-                    .px(px(18.))
-                    .pt(px(4.))
-                    .pb(px(14.))
-                    .child(ui::header(theme, self.dark, toggle))
+                    .px(px(10.))
+                    .pb(px(10.))
                     .child(panel),
             )
     }

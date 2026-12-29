@@ -20,8 +20,8 @@ use crate::theme::Theme;
 
 pub fn section_title(text: &'static str, theme: Theme) -> Div {
     div()
-        .mt(px(6.))
-        .text_size(px(14.))
+        .mt(px(2.))
+        .text_size(px(12.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.muted)
         .child(text)

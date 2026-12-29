@@ -10,8 +10,8 @@ use crate::{
     theme::Theme,
 };
 
-const SIDE: f32 = 270.;
-const KNOB: f32 = 84.;
+const SIDE: f32 = 200.;
+const KNOB: f32 = 64.;
 
 pub fn bottom_bar(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
     div()
@@ -19,8 +19,8 @@ pub fn bottom_bar(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>
         .flex()
         .items_center()
         .justify_between()
-        .px(px(20.))
-        .py(px(10.))
+        .px(px(12.))
+        .py(px(8.))
         .child(swipe_to_cancel(state, theme, cx))
         .child(start_button(state, theme, cx))
         .child(trigger_card(state, theme, cx))
@@ -39,7 +39,7 @@ fn swipe_to_cancel(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer
         .top(px(3.))
         .left(px(SWIPE_TRAVEL - state.swiped + 2.))
         .w(px(KNOB))
-        .h(px(44.))
+        .h(px(36.))
         .flex()
         .items_center()
         .justify_center()
@@ -60,7 +60,7 @@ fn swipe_to_cancel(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer
         div()
             .relative()
             .w(px(SIDE))
-            .h(px(52.))
+            .h(px(44.))
             .rounded(px(10.))
             .border_1()
             .border_color(theme.border)
@@ -75,7 +75,7 @@ fn swipe_to_cancel(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(15.))
+                    .text_size(px(13.))
                     .child("Swipe to Cancel"),
             )
             .child(knob),
@@ -96,7 +96,7 @@ fn start_button(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) 
         Phase::Done(action) => (
             hms(0),
             "TAP TO RESET",
-            format!("Demo only: {} was not performed", action.meta().0),
+            format!("Demo only: {} skipped", action.meta().0),
         ),
     };
     let running = matches!(state.phase, Phase::Running { .. });
@@ -113,19 +113,19 @@ fn start_button(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) 
         .border_3()
         .border_color(white)
         .text_color(white)
-        .child(svg().path("icons/power.svg").size(px(40.)).text_color(white))
+        .child(svg().path("icons/power.svg").size(px(28.)).text_color(white))
         .child(
             div()
-                .text_size(px(24.))
+                .text_size(px(20.))
                 .font_weight(FontWeight::BOLD)
                 .child(time),
         )
-        .child(div().text_size(px(11.)).child(label));
+        .child(div().text_size(px(10.)).child(label));
 
     let button = div()
         .id("start")
-        .size(px(170.))
-        .p(px(8.))
+        .size(px(128.))
+        .p(px(7.))
         .rounded_full()
         .bg(if enabled || running { theme.accent } else { theme.muted })
         .shadow_lg()
@@ -192,75 +192,42 @@ fn trigger_card(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) 
         .flex_col()
         .child(
             div()
-                .text_size(px(24.))
+                .text_size(px(20.))
                 .font_weight(FontWeight::BOLD)
                 .child(at.format("%H:%M:%S").to_string()),
         )
         .child(
             div()
-                .text_size(px(14.))
-                .child(format!("to {}", action.meta().0)),
-        )
-        .child(
-            div()
                 .text_size(px(12.))
-                .text_color(theme.muted)
-                .child(format!("Based on {}", span(total))),
-        );
-
-    let reminder_text = div()
-        .flex()
-        .flex_col()
-        .child(div().text_size(px(14.)).child(if reminder {
-            "Reminder: ON"
-        } else {
-            "Reminder: OFF"
-        }))
-        .child(
-            div()
-                .text_size(px(12.))
-                .text_color(theme.muted)
-                .child("Notify 5 min before"),
+                .child(format!("to {} {}", action.meta().0, span(total))),
         );
 
     div()
         .w(px(SIDE))
         .flex()
         .flex_col()
-        .gap(px(6.))
-        .p(px(12.))
+        .gap(px(4.))
+        .p(px(10.))
         .rounded(px(10.))
         .border_1()
         .border_color(theme.border)
         .bg(theme.bg)
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(px(11.))
                 .text_color(theme.muted)
                 .child("SCHEDULED TRIGGER"),
         )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .child(
-                    svg()
-                        .path("icons/alarm.svg")
-                        .size(px(30.))
-                        .text_color(theme.muted),
-                )
-                .child(details),
-        )
+        .child(details)
         .child(
             div()
                 .flex()
                 .items_center()
                 .justify_between()
-                .pt(px(8.))
+                .pt(px(6.))
                 .border_t_1()
                 .border_color(theme.border)
-                .child(reminder_text)
+                .child(div().text_size(px(12.)).child("Notify 5 min before"))
                 .child(switch),
         )
 }

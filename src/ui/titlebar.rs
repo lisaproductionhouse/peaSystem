@@ -4,14 +4,15 @@ use crate::theme::Theme;
 
 /// Replaces the native title bar so that it follows the app theme.
 /// Windows itself handles dragging, snapping and the three buttons.
-pub fn title_bar(theme: Theme) -> Div {
+pub fn title_bar(theme: Theme, header: Div) -> Div {
     div()
         .w_full()
-        .h(px(32.))
+        .h(px(44.))
         .flex_none()
         .flex()
-        .justify_end()
+        .items_center()
         .window_control_area(WindowControlArea::Drag)
+        .child(header)
         .child(caption("minimize", "icons/minimize.svg", WindowControlArea::Min, theme))
         .child(caption("maximize", "icons/maximize.svg", WindowControlArea::Max, theme))
         .child(caption("close", "icons/close.svg", WindowControlArea::Close, theme))
@@ -32,7 +33,7 @@ fn caption(
     div()
         .id(id)
         .group(id)
-        .w(px(46.))
+        .w(px(42.))
         .h_full()
         .flex()
         .items_center()
