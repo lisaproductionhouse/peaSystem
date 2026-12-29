@@ -33,7 +33,7 @@ fn task_row(task: BackgroundTask, theme: Theme, cx: &mut Context<PowerTimer>) ->
         .items_center()
         .justify_center()
         .rounded_full()
-        .cursor_pointer()
+        .cursor_pointer().active(|style| style.opacity(0.75))
         .hover(move |style| style.bg(theme.border))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.tasks.retain(|task| task.id != id);
@@ -45,7 +45,7 @@ fn task_row(task: BackgroundTask, theme: Theme, cx: &mut Context<PowerTimer>) ->
         .flex()
         .items_center()
         .gap(px(14.))
-        .h(px(46.))
+        .h(px(40.))
         .px(px(16.))
         .rounded(px(8.))
         .border_1()
@@ -75,7 +75,7 @@ fn empty_row(theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
     let restore = div()
         .id("restore-tasks")
         .text_color(theme.accent)
-        .cursor_pointer()
+        .cursor_pointer().active(|style| style.opacity(0.75))
         .on_click(cx.listener(|this, _, _, cx| {
             this.tasks = sample_tasks();
             cx.notify();
@@ -86,7 +86,7 @@ fn empty_row(theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
         .flex()
         .items_center()
         .justify_between()
-        .h(px(46.))
+        .h(px(40.))
         .px(px(16.))
         .rounded(px(8.))
         .border_1()

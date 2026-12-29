@@ -21,7 +21,7 @@ pub fn preset_row(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>
                 .bg(if on { theme.accent_soft } else { theme.surface })
                 .text_size(px(14.))
                 .text_color(if on { theme.accent } else { theme.text })
-                .cursor_pointer()
+                .cursor_pointer().active(|style| style.opacity(0.75))
                 .hover(move |style| style.border_color(theme.accent))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.time.set_total(secs);

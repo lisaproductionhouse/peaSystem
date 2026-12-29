@@ -1,4 +1,7 @@
 //! UI state and mock data. Nothing here touches the real system.
+use std::time::{Duration, Instant};
+
+use chrono::{DateTime, Local, TimeDelta};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Action {
@@ -138,4 +141,47 @@ pub fn sample_tasks() -> Vec<BackgroundTask> {
         ..full
     };
     vec![low, full]
+}
+
+#[derive(Clone, Copy)]
+pub enum Phase {
+    Idle,
+    Running {
+        ends: Instant,
+        at: DateTime<Local>,
+        action: Action,
+        total: u32,
+    },
+    /// The mock countdown reached zero. Nothing is executed.
+    Done(Action),
+}
+
+impl Phase {
+    pub fn start(action: Action, total: u32) -> Self {
+        Self::Running {
+            ends: Instant::now() + Duration::from_secs(total.into()),
+            at: clock_after(total),
+            action,
+            total,
+        }
+    }
+}
+
+pub fn clock_after(secs: u32) -> DateTime<Local> {
+    Local::now() + TimeDelta::seconds(secs.into())
+}
+
+pub fn hms(secs: u32) -> String {
+    format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
+}
+
+/// "+1h 5m 30s", leaving out the zero parts.
+pub fn span(secs: u32) -> String {
+    let parts = [(secs / 3600, "h"), (secs / 60 % 60, "m"), (secs % 60, "s")];
+    let text: Vec<String> = parts
+        .iter()
+        .filter(|(value, _)| *value > 0)
+        .map(|(value, unit)| format!("{value}{unit}"))
+        .collect();
+    format!("+{}", text.join(" "))
 }

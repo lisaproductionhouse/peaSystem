@@ -1,16 +1,20 @@
 mod actions;
+mod bottom;
 mod header;
 mod presets;
 mod tasks;
 mod time_fields;
+mod titlebar;
 
 use gpui::{Div, FontWeight, div, prelude::*, px};
 
 pub use actions::action_grid;
+pub use bottom::bottom_bar;
 pub use header::header;
 pub use presets::preset_row;
 pub use tasks::task_list;
 pub use time_fields::time_fields;
+pub use titlebar::title_bar;
 
 use crate::theme::Theme;
 

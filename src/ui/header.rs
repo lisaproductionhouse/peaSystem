@@ -68,7 +68,7 @@ pub fn header(
         .child(round_button("grid", "icons/grid.svg", theme))
         .child(
             round_button("theme", theme_icon, theme)
-                .cursor_pointer()
+                .cursor_pointer().active(|style| style.opacity(0.75))
                 .hover(move |style| style.border_color(theme.accent))
                 .on_click(on_toggle),
         )

@@ -28,7 +28,7 @@ pub fn time_fields(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer
                 cx.listener(|this, _, _, _| this.time.reset_typing()),
             )
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-                if this.time.key(i, &event.keystroke.key) {
+                if !this.is_running() && this.time.key(i, &event.keystroke.key) {
                     cx.stop_propagation();
                     cx.notify();
                 }
