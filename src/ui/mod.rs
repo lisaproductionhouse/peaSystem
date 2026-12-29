@@ -1,3 +1,22 @@
+mod actions;
 mod header;
+mod presets;
+mod time_fields;
 
+use gpui::{Div, FontWeight, div, prelude::*, px};
+
+pub use actions::action_grid;
 pub use header::header;
+pub use presets::preset_row;
+pub use time_fields::time_fields;
+
+use crate::theme::Theme;
+
+pub fn section_title(text: &'static str, theme: Theme) -> Div {
+    div()
+        .mt(px(6.))
+        .text_size(px(14.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.muted)
+        .child(text)
+}

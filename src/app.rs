@@ -1,9 +1,27 @@
-use gpui::{Context, Window, div, prelude::*, px};
+use gpui::{Context, FocusHandle, Window, div, prelude::*, px};
 
-use crate::{theme::Theme, ui};
+use crate::{
+    model::{Action, TimeInput},
+    theme::Theme,
+    ui,
+};
 
 pub struct PowerTimer {
     pub dark: bool,
+    pub action: Action,
+    pub time: TimeInput,
+    pub focus: [FocusHandle; 3],
+}
+
+impl PowerTimer {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        Self {
+            dark: false,
+            action: Action::Sleep,
+            time: TimeInput::new(30 * 60),
+            focus: std::array::from_fn(|_| cx.focus_handle()),
+        }
+    }
 }
 
 impl Render for PowerTimer {
@@ -13,6 +31,26 @@ impl Render for PowerTimer {
             this.dark = !this.dark;
             cx.notify();
         });
+
+        let panel = div()
+            .id("content")
+            .flex_1()
+            .min_h(px(0.))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .p(px(26.))
+            .rounded(px(14.))
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.surface)
+            .child(ui::section_title("ACTION", theme))
+            .child(ui::action_grid(self, theme, cx))
+            .child(ui::section_title("QUICK PRESETS", theme))
+            .child(ui::preset_row(self, theme, cx))
+            .child(ui::section_title("CUSTOM TIME", theme))
+            .child(ui::time_fields(self, theme, cx));
 
         div()
             .size_full()
@@ -24,18 +62,6 @@ impl Render for PowerTimer {
             .bg(theme.bg)
             .text_color(theme.text)
             .child(ui::header(theme, self.dark, toggle))
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(14.))
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.surface)
-                    .text_color(theme.muted)
-                    .child("Actions, presets and tasks come next"),
-            )
+            .child(panel)
     }
 }

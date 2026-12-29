@@ -1,0 +1,38 @@
+use gpui::{Context, Div, div, prelude::*, px, svg};
+
+use crate::{app::PowerTimer, model::Action, theme::Theme};
+
+pub fn action_grid(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
+    div()
+        .flex()
+        .gap(px(11.))
+        .children(Action::ALL.iter().enumerate().map(|(i, &action)| {
+            let (label, path) = action.meta();
+            let on = state.action == action;
+            let color = if on { theme.accent } else { theme.text };
+            div()
+                .id(("action", i))
+                .flex_1()
+                .h(px(92.))
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(10.))
+                .rounded(px(10.))
+                .border_1()
+                .border_color(if on { theme.accent } else { theme.border })
+                .bg(if on { theme.accent_soft } else { theme.surface })
+                .shadow_sm()
+                .cursor_pointer()
+                .hover(move |style| style.border_color(theme.accent))
+                .text_size(px(14.))
+                .text_color(color)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.action = action;
+                    cx.notify();
+                }))
+                .child(svg().path(path).size(px(24.)).text_color(color))
+                .child(label)
+        }))
+}

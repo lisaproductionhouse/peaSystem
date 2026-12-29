@@ -2,6 +2,7 @@
 
 mod app;
 mod assets;
+mod model;
 mod theme;
 mod ui;
 
@@ -21,7 +22,7 @@ fn main() {
                 }),
                 ..Default::default()
             },
-            |_, cx| cx.new(|_| app::PowerTimer { dark: false }),
+            |_, cx| cx.new(app::PowerTimer::new),
         )
         .detach_and_log_err(cx);
         cx.activate(true);

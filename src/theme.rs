@@ -9,6 +9,7 @@ pub struct Theme {
     pub text: Rgba,
     pub muted: Rgba,
     pub accent: Rgba,
+    pub accent_soft: Rgba,
     pub danger: Rgba,
 }
 
@@ -23,6 +24,7 @@ impl Theme {
             text: pick(0x1f2937, 0xe8ecf2),
             muted: pick(0x6b7280, 0x95a0af),
             accent: pick(0x23a447, 0x3cc15e),
+            accent_soft: pick(0xedf9f0, 0x163021),
             danger: pick(0xd92d3a, 0xf25560),
         }
     }
