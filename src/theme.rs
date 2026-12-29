@@ -17,6 +17,7 @@ pub fn toggle() {
 pub struct Theme {
     pub bg: Rgba,
     pub surface: Rgba,
+    pub control: Rgba,
     pub selected: Rgba,
     pub border: Rgba,
     pub text: Rgba,
@@ -29,27 +30,29 @@ pub struct Theme {
 pub fn theme() -> Theme {
     if is_dark() {
         Theme {
-            bg: rgb(0x14171d),
-            surface: rgb(0x1d222b),
-            selected: rgb(0x3b3120),
-            border: rgb(0x2e3542),
-            text: rgb(0xe9edf2),
-            muted: rgb(0x919bab),
-            accent: rgb(0xf0aa3c),
-            on_accent: rgb(0x17130a),
-            danger: rgb(0xe8705f),
+            bg: rgb(0x1f2120),
+            surface: rgb(0x292c2a),
+            control: rgb(0x343835),
+            selected: rgb(0x34462a),
+            border: rgb(0x3d423e),
+            text: rgb(0xf3f5f2),
+            muted: rgb(0xa5aca4),
+            accent: rgb(0x92d35c),
+            on_accent: rgb(0x142208),
+            danger: rgb(0xff8a7a),
         }
     } else {
         Theme {
-            bg: rgb(0xf4f6f9),
+            bg: rgb(0xf3f4f2),
             surface: rgb(0xffffff),
-            selected: rgb(0xffedc7),
-            border: rgb(0xd5dae3),
-            text: rgb(0x1a1f29),
-            muted: rgb(0x596273),
-            accent: rgb(0x9a5f00),
+            control: rgb(0xeef0ec),
+            selected: rgb(0xe3f2d5),
+            border: rgb(0xe1e5de),
+            text: rgb(0x1b1e1a),
+            muted: rgb(0x5c6358),
+            accent: rgb(0x3d7a14),
             on_accent: rgb(0xffffff),
-            danger: rgb(0xb8392a),
+            danger: rgb(0xc42b1c),
         }
     }
 }

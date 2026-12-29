@@ -16,10 +16,10 @@ pub fn show(shell: &Entity<Shell>, cx: &mut App) {
 }
 
 fn open(shell: Entity<Shell>, cx: &mut App) {
-    let bounds = Bounds::centered(None, size(px(440.), px(700.)), cx);
+    let bounds = Bounds::centered(None, size(px(680.), px(740.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        window_min_size: Some(size(px(400.), px(480.))),
+        window_min_size: Some(size(px(580.), px(520.))),
         titlebar: Some(TitlebarOptions {
             title: Some("peaSystem".into()),
             ..Default::default()

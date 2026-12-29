@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     theme::theme,
-    ui::{chip, field, stepper},
+    ui::{card, chip, field, stepper, switch, tile},
 };
 
 impl PowerView {
@@ -163,19 +163,19 @@ impl PowerView {
             .flex_col()
             .items_center()
             .gap_1()
-            .p_4()
-            .rounded_lg()
+            .py_6()
+            .rounded_xl()
             .bg(t.surface)
             .border_1()
             .border_color(if running { t.accent } else { t.border })
             .child(div().text_sm().text_color(t.muted).child(headline))
             .child(
                 div()
-                    .text_size(px(44.))
+                    .text_size(px(60.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(left.map_or("--:--:--".into(), clock)),
             )
-            .child(div().text_xs().text_color(color).child(note))
+            .child(div().px_3().py_1().rounded_full().bg(t.control).text_xs().text_color(color).child(note))
     }
 
     fn form(&self, now: &Zoned, cx: &Context<Self>) -> Div {
@@ -185,7 +185,15 @@ impl PowerView {
             div().flex().gap_2().children(items.iter().enumerate().map(|(i, &action)| {
                 // Máy chưa bật ngủ đông thì làm mờ, không cho chọn.
                 let available = action != PowerAction::Hibernate || self.hibernate_available;
-                chip(("action", row * 3 + i), action.label(), s.action == action)
+                let glyph = match action {
+                    PowerAction::Shutdown => "\u{E7E8}",
+                    PowerAction::Restart => "\u{E777}",
+                    PowerAction::SignOut => "\u{F3B1}",
+                    PowerAction::Hibernate => "\u{E74E}",
+                    PowerAction::Sleep => "\u{E708}",
+                    PowerAction::Lock => "\u{E72E}",
+                };
+                tile(("action", row * 3 + i), glyph, action.label(), s.action == action)
                     .when(!available, |c| c.opacity(0.35))
                     .when(available, |c| {
                         c.on_click(cx.listener(move |this, _, _, cx| {
@@ -258,26 +266,23 @@ impl PowerView {
             }
         };
 
-        let toggle = chip("remind", if s.remind { "Bật" } else { "Tắt" }, s.remind)
-            .flex_none()
-            .w_12()
+        let toggle = switch("remind", s.remind)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.schedule.remind = !this.schedule.remind;
                 cx.notify();
             }));
         let remind = div()
             .flex()
-            .gap_2()
-            .child(toggle)
-            .when(s.remind, |row| row.child(self.number(Field::Remind, "phút", cx)));
+            .items_center()
+            .gap_3()
+            .when(s.remind, |row| row.child(self.number(Field::Remind, "phút", cx)))
+            .child(toggle);
 
         let forceable = matches!(
             s.action,
             PowerAction::Shutdown | PowerAction::Restart | PowerAction::SignOut
         );
-        let force = chip("force", if s.force { "Bật" } else { "Tắt" }, s.force)
-            .flex_none()
-            .w_12()
+        let force = switch("force", s.force)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.schedule.force = !this.schedule.force;
                 cx.notify();
@@ -287,16 +292,19 @@ impl PowerView {
             .text_color(theme().danger)
             .child("Dữ liệu chưa lưu sẽ bị mất");
 
+        let modes = div().flex().gap_1().p_1().rounded_lg().bg(theme().control).children(modes);
         div()
             .flex()
             .flex_col()
-            .gap_4()
-            .child(div().flex().flex_col().gap_2().children(actions))
-            .child(div().flex().gap_2().children(modes))
-            .child(fields)
-            .child(field("Nhắc trước", remind))
-            .when(forceable, |form| form.child(field("Buộc đóng ứng dụng", force)))
-            .when(forceable && s.force, |form| form.child(warning))
+            .gap_3()
+            .child(card().gap_2().children(actions))
+            .child(card().child(modes).child(fields))
+            .child(
+                card()
+                    .child(field("Nhắc trước", remind))
+                    .when(forceable, |c| c.child(field("Buộc đóng ứng dụng", force)))
+                    .when(forceable && s.force, |c| c.child(warning)),
+            )
     }
 }
 
@@ -343,11 +351,20 @@ impl Render for PowerView {
                     }
                 }),
             )
+            .size_full()
             .flex()
             .flex_col()
-            .gap_4()
-            .child(self.status_card(left))
-            .when(!running, |page| page.child(self.form(&now, cx)))
-            .child(button)
+            .child(
+                div().id("form").flex_1().min_h_0().overflow_y_scroll().child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .p_4()
+                        .child(self.status_card(left))
+                        .when(!running, |page| page.child(self.form(&now, cx))),
+                ),
+            )
+            .child(div().px_4().py_3().border_t_1().border_color(t.border).child(button))
     }
 }
