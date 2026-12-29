@@ -75,7 +75,7 @@ pub fn install(
 fn icon() -> Result<Icon, BadIcon> {
     let rgba = (0..32 * 32)
         .flat_map(|i| {
-            let (x, y) = (i % 32 * 2 - 31, i / 32 * 2 - 31);
+            let (x, y): (i32, i32) = (i % 32 * 2 - 31, i / 32 * 2 - 31);
             let d2 = x * x + y * y;
             let bar = x.abs() <= 3 && (-22..=0).contains(&y);
             let ring = (144..=361).contains(&d2) && !(y < 0 && x.abs() <= 7);
