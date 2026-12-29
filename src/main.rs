@@ -2,6 +2,7 @@
 
 mod app;
 mod assets;
+mod i18n;
 mod model;
 mod theme;
 mod ui;

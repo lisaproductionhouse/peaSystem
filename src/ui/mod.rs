@@ -10,7 +10,7 @@ use gpui::{Div, FontWeight, div, prelude::*, px};
 
 pub use actions::action_grid;
 pub use bottom::bottom_bar;
-pub use header::header;
+pub use header::{header, lang_switch};
 pub use presets::preset_row;
 pub use tasks::task_list;
 pub use time_fields::time_fields;

@@ -6,7 +6,8 @@ pub fn preset_row(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>
     div()
         .flex()
         .gap(px(8.))
-        .children(PRESETS.iter().enumerate().map(|(i, &(label, secs))| {
+        .children(PRESETS.iter().enumerate().map(|(i, &secs)| {
+            let label = state.lang.text().presets[i];
             let on = state.time.total() == secs;
             div()
                 .id(("preset", i))

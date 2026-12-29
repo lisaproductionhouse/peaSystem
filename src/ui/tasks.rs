@@ -2,11 +2,12 @@ use gpui::{Context, Div, FontWeight, Window, div, prelude::*, px, svg};
 
 use crate::{
     app::PowerTimer,
+    i18n::Lang,
     model::{BackgroundTask, sample_tasks},
     theme::Theme,
 };
 
-struct HelpTooltip(Theme);
+struct HelpTooltip(Theme, Lang);
 
 impl Render for HelpTooltip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -17,13 +18,20 @@ impl Render for HelpTooltip {
             .rounded(px(6.))
             .bg(self.0.text)
             .text_color(self.0.surface)
-            .font_family("Segoe UI")
+            .font_family(self.1.font())
             .text_size(px(13.))
-            .child("Smart triggers watch for a condition, such as battery level. These are sample tasks.")
+            .child(self.1.text().tasks_help)
     }
 }
 
-fn task_row(task: BackgroundTask, theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
+fn task_row(
+    task: BackgroundTask,
+    theme: Theme,
+    lang: Lang,
+    cx: &mut Context<PowerTimer>,
+) -> Div {
+    let t = lang.text();
+    let name = if task.critical { t.battery_critical } else { t.battery_full };
     let id = task.id;
     let tint = if task.critical { theme.danger } else { theme.accent };
     let remove = div()
@@ -58,20 +66,21 @@ fn task_row(task: BackgroundTask, theme: Theme, cx: &mut Context<PowerTimer>) ->
                 .flex_1()
                 .flex()
                 .gap(px(6.))
-                .child(task.name)
-                .child(div().text_color(theme.muted).child(task.detail)),
+                .child(name)
+                .child(div().text_color(theme.muted).child(t.notify_me)),
         )
         .child(
             div()
                 .text_size(px(13.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.accent)
-                .child(task.status),
+                .child(t.ready),
         )
         .child(remove)
 }
 
-fn empty_row(theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
+fn empty_row(theme: Theme, lang: Lang, cx: &mut Context<PowerTimer>) -> Div {
+    let t = lang.text();
     let restore = div()
         .id("restore-tasks")
         .text_color(theme.accent)
@@ -80,7 +89,7 @@ fn empty_row(theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
             this.tasks = sample_tasks();
             cx.notify();
         }))
-        .child("Restore sample tasks");
+        .child(t.restore);
 
     div()
         .flex()
@@ -92,11 +101,12 @@ fn empty_row(theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
         .border_1()
         .border_color(theme.border)
         .text_size(px(14.))
-        .child(div().text_color(theme.muted).child("No background tasks"))
+        .child(div().text_color(theme.muted).child(t.no_tasks))
         .child(restore)
 }
 
 pub fn task_list(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
+    let lang = state.lang;
     let help = div()
         .id("tasks-help")
         .size(px(20.))
@@ -108,7 +118,7 @@ pub fn task_list(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>)
         .border_color(theme.border)
         .text_color(theme.muted)
         .hover(move |style| style.border_color(theme.accent))
-        .tooltip(move |_, cx| cx.new(|_| HelpTooltip(theme)).into())
+        .tooltip(move |_, cx| cx.new(|_| HelpTooltip(theme, lang)).into())
         .child("?");
 
     let title = div()
@@ -121,15 +131,15 @@ pub fn task_list(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>)
             div()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.muted)
-                .child("ACTIVE BACKGROUND TASKS"),
+                .child(lang.text().tasks_title),
         )
         .child(help);
 
     let list = div().flex().flex_col().gap(px(6.));
     let list = if state.tasks.is_empty() {
-        list.child(empty_row(theme, cx))
+        list.child(empty_row(theme, lang, cx))
     } else {
-        list.children(state.tasks.iter().map(|&task| task_row(task, theme, cx)))
+        list.children(state.tasks.iter().map(|&task| task_row(task, theme, lang, cx)))
     };
 
     div()

@@ -5,7 +5,7 @@ use gpui::{
 use crate::{app::PowerTimer, theme::Theme};
 
 pub fn time_fields(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
-    let labels = ["HOURS", "MINUTES", "SECONDS"];
+    let labels = state.lang.text().time_labels;
 
     div().flex().gap(px(8.)).children((0..3).map(|i| {
         let field = div()

@@ -76,7 +76,7 @@ fn swipe_to_cancel(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer
                     .items_center()
                     .justify_center()
                     .text_size(px(13.))
-                    .child("Swipe to Cancel"),
+                    .child(state.lang.text().swipe_cancel),
             )
             .child(knob),
     )
@@ -85,18 +85,19 @@ fn swipe_to_cancel(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer
 fn start_button(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
     let white = rgb(0xffffff);
     let total = state.time.total();
+    let t = state.lang.text();
     let (time, label, caption) = match state.phase {
-        Phase::Idle if total == 0 => (hms(0), "SET A TIME", String::new()),
-        Phase::Idle => (hms(total), "TAP TO START", "or press Enter".to_string()),
+        Phase::Idle if total == 0 => (hms(0), t.set_time, String::new()),
+        Phase::Idle => (hms(total), t.start, t.press_enter.to_string()),
         Phase::Running { ends, .. } => {
             let left = ends.saturating_duration_since(Instant::now());
             let left = left.as_secs_f32().ceil() as u32;
-            (hms(left), "RUNNING", "Press Esc to cancel".to_string())
+            (hms(left), t.running, t.press_esc.to_string())
         }
         Phase::Done(action) => (
             hms(0),
-            "TAP TO RESET",
-            format!("Demo only: {} skipped", action.meta().0),
+            t.reset,
+            t.done.replace("{action}", t.actions[action as usize]),
         ),
     };
     let running = matches!(state.phase, Phase::Running { .. });
@@ -164,6 +165,7 @@ fn trigger_card(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) 
         }
     };
     let reminder = state.reminder;
+    let t = state.lang.text();
 
     let switch = div()
         .id("reminder")
@@ -199,7 +201,11 @@ fn trigger_card(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) 
         .child(
             div()
                 .text_size(px(12.))
-                .child(format!("to {} {}", action.meta().0, span(total))),
+                .child(format!(
+                    "{} {}",
+                    t.to_action.replace("{action}", t.actions[action as usize]),
+                    span(total, t.units)
+                )),
         );
 
     div()
@@ -216,7 +222,7 @@ fn trigger_card(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) 
             div()
                 .text_size(px(11.))
                 .text_color(theme.muted)
-                .child("SCHEDULED TRIGGER"),
+                .child(t.scheduled),
         )
         .child(details)
         .child(
@@ -227,7 +233,7 @@ fn trigger_card(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) 
                 .pt(px(6.))
                 .border_t_1()
                 .border_color(theme.border)
-                .child(div().text_size(px(12.)).child("Notify 5 min before"))
+                .child(div().text_size(px(12.)).child(t.notify_before))
                 .child(switch),
         )
 }

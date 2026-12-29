@@ -9,7 +9,8 @@ pub fn action_grid(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer
                 .flex()
                 .gap(px(8.))
                 .children(actions.iter().enumerate().map(|(col, &action)| {
-                    let (label, path) = action.meta();
+                    let label = state.lang.text().actions[action as usize];
+                    let path = action.icon();
                     let on = state.action == action;
                     let color = if on { theme.accent } else { theme.text };
                     div()

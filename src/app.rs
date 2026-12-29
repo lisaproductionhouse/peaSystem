@@ -6,6 +6,7 @@ use gpui::{
 };
 
 use crate::{
+    i18n::Lang,
     model::{Action, BackgroundTask, Phase, TimeInput, sample_tasks},
     theme::Theme,
     ui,
@@ -16,6 +17,7 @@ pub const SWIPE_TRAVEL: f32 = 130.;
 
 pub struct PowerTimer {
     pub dark: bool,
+    pub lang: Lang,
     pub action: Action,
     pub time: TimeInput,
     pub focus: [FocusHandle; 3],
@@ -45,6 +47,7 @@ impl PowerTimer {
 
         Self {
             dark: false,
+            lang: Lang::En,
             action: Action::Sleep,
             time: TimeInput::new(30 * 60),
             focus: std::array::from_fn(|_| cx.focus_handle()),
@@ -121,6 +124,7 @@ impl PowerTimer {
 impl Render for PowerTimer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::new(self.dark);
+        let t = self.lang.text();
         let running = matches!(self.phase, Phase::Running { .. });
         let toggle = cx.listener(|this: &mut Self, _, _, cx| {
             this.dark = !this.dark;
@@ -133,11 +137,11 @@ impl Render for PowerTimer {
             .flex()
             .flex_col()
             .gap(px(6.))
-            .child(ui::section_title("ACTION", theme))
+            .child(ui::section_title(t.action, theme))
             .child(ui::action_grid(self, theme, cx))
-            .child(ui::section_title("QUICK PRESETS", theme))
+            .child(ui::section_title(t.quick_presets, theme))
             .child(ui::preset_row(self, theme, cx))
-            .child(ui::section_title("CUSTOM TIME", theme))
+            .child(ui::section_title(t.custom_time, theme))
             .child(ui::time_fields(self, theme, cx))
             .when(running, |this| {
                 this.opacity(0.5)
@@ -193,10 +197,10 @@ impl Render for PowerTimer {
             .flex()
             .flex_col()
             .items_center()
-            .font_family("Segoe UI")
+            .font_family(self.lang.font())
             .bg(theme.bg)
             .text_color(theme.text)
-            .child(ui::title_bar(theme, ui::header(theme, self.dark, toggle)))
+            .child(ui::title_bar(theme, ui::header(theme, self.dark, toggle, ui::lang_switch(self.lang, theme, cx))))
             .child(
                 // Capped so a maximised window does not pull everything apart.
                 div()

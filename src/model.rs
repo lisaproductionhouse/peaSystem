@@ -27,29 +27,22 @@ impl Action {
         Self::MuteAudio,
     ];
 
-    /// (label, icon path)
-    pub fn meta(self) -> (&'static str, &'static str) {
+    pub fn icon(self) -> &'static str {
         match self {
-            Self::Shutdown => ("Shutdown", "icons/power.svg"),
-            Self::Restart => ("Restart", "icons/restart.svg"),
-            Self::Sleep => ("Sleep", "icons/moon.svg"),
-            Self::Lock => ("Lock", "icons/lock.svg"),
-            Self::Hibernate => ("Hibernate", "icons/laptop.svg"),
-            Self::SignOut => ("Sign Out", "icons/logout.svg"),
-            Self::DisplayOff => ("Display Off", "icons/display-off.svg"),
-            Self::MuteAudio => ("Mute Audio", "icons/mute.svg"),
+            Self::Shutdown => "icons/power.svg",
+            Self::Restart => "icons/restart.svg",
+            Self::Sleep => "icons/moon.svg",
+            Self::Lock => "icons/lock.svg",
+            Self::Hibernate => "icons/laptop.svg",
+            Self::SignOut => "icons/logout.svg",
+            Self::DisplayOff => "icons/display-off.svg",
+            Self::MuteAudio => "icons/mute.svg",
         }
     }
 }
 
-pub const PRESETS: [(&str, u32); 6] = [
-    ("5 min", 300),
-    ("10 min", 600),
-    ("30 min", 1800),
-    ("1 hr", 3600),
-    ("2 hrs", 7200),
-    ("8 hrs", 28800),
-];
+/// Seconds.
+pub const PRESETS: [u32; 6] = [300, 600, 1800, 3600, 7200, 28800];
 
 const MAX: [u32; 3] = [99, 59, 59];
 
@@ -117,30 +110,15 @@ impl TimeInput {
 #[derive(Clone, Copy)]
 pub struct BackgroundTask {
     pub id: usize,
-    pub name: &'static str,
-    pub detail: &'static str,
-    pub status: &'static str,
     pub icon: &'static str,
     pub critical: bool,
 }
 
 pub fn sample_tasks() -> Vec<BackgroundTask> {
-    let full = BackgroundTask {
-        id: 1,
-        name: "Smart Trigger: Battery Full",
-        detail: "— notify me",
-        status: "READY · NOTIFY ME",
-        icon: "icons/battery-full.svg",
-        critical: false,
-    };
-    let low = BackgroundTask {
-        id: 0,
-        name: "Smart Trigger: Battery Critical",
-        icon: "icons/battery-low.svg",
-        critical: true,
-        ..full
-    };
-    vec![low, full]
+    vec![
+        BackgroundTask { id: 0, icon: "icons/battery-low.svg", critical: true },
+        BackgroundTask { id: 1, icon: "icons/battery-full.svg", critical: false },
+    ]
 }
 
 #[derive(Clone, Copy)]
@@ -176,11 +154,12 @@ pub fn hms(secs: u32) -> String {
 }
 
 /// "+1h 5m 30s", leaving out the zero parts.
-pub fn span(secs: u32) -> String {
-    let parts = [(secs / 3600, "h"), (secs / 60 % 60, "m"), (secs % 60, "s")];
-    let text: Vec<String> = parts
+pub fn span(secs: u32, units: [&str; 3]) -> String {
+    let values = [secs / 3600, secs / 60 % 60, secs % 60];
+    let text: Vec<String> = values
         .iter()
-        .filter(|(value, _)| *value > 0)
+        .zip(units)
+        .filter(|(value, _)| **value > 0)
         .map(|(value, unit)| format!("{value}{unit}"))
         .collect();
     format!("+{}", text.join(" "))
