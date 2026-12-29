@@ -1,7 +1,7 @@
 use gpui::{Context, Div, FontWeight, Window, div, prelude::*, px, svg};
 
 use crate::{
-    app::PowerTimer,
+    app::PeaSystem,
     i18n::Lang,
     model::{BackgroundTask, sample_tasks},
     theme::Theme,
@@ -28,7 +28,7 @@ fn task_row(
     task: BackgroundTask,
     theme: Theme,
     lang: Lang,
-    cx: &mut Context<PowerTimer>,
+    cx: &mut Context<PeaSystem>,
 ) -> Div {
     let t = lang.text();
     let name = if task.critical { t.battery_critical } else { t.battery_full };
@@ -79,7 +79,7 @@ fn task_row(
         .child(remove)
 }
 
-fn empty_row(theme: Theme, lang: Lang, cx: &mut Context<PowerTimer>) -> Div {
+fn empty_row(theme: Theme, lang: Lang, cx: &mut Context<PeaSystem>) -> Div {
     let t = lang.text();
     let restore = div()
         .id("restore-tasks")
@@ -105,7 +105,7 @@ fn empty_row(theme: Theme, lang: Lang, cx: &mut Context<PowerTimer>) -> Div {
         .child(restore)
 }
 
-pub fn task_list(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
+pub fn task_list(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) -> Div {
     let lang = state.lang;
     let help = div()
         .id("tasks-help")

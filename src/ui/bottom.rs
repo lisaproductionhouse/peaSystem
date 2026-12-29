@@ -5,7 +5,7 @@ use gpui::{
 };
 
 use crate::{
-    app::{PowerTimer, SWIPE_TRAVEL},
+    app::{PeaSystem, SWIPE_TRAVEL},
     model::{Phase, clock_after, hms, span},
     theme::Theme,
 };
@@ -13,7 +13,7 @@ use crate::{
 const SIDE: f32 = 200.;
 const KNOB: f32 = 64.;
 
-pub fn bottom_bar(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
+pub fn bottom_bar(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) -> Div {
     div()
         .flex_none()
         .flex()
@@ -27,7 +27,7 @@ pub fn bottom_bar(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>
 }
 
 /// Only shown while counting down; the empty box keeps the button centred.
-fn swipe_to_cancel(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
+fn swipe_to_cancel(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) -> Div {
     let side = div().w(px(SIDE));
     if !matches!(state.phase, Phase::Running { .. }) {
         return side;
@@ -82,7 +82,7 @@ fn swipe_to_cancel(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer
     )
 }
 
-fn start_button(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
+fn start_button(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) -> Div {
     let white = rgb(0xffffff);
     let total = state.time.total();
     let t = state.lang.text();
@@ -154,7 +154,7 @@ fn start_button(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) 
         )
 }
 
-fn trigger_card(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
+fn trigger_card(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) -> Div {
     let (at, action, total) = match state.phase {
         Phase::Running {
             at, action, total, ..

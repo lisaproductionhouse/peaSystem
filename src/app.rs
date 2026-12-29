@@ -15,7 +15,7 @@ use crate::{
 /// Distance the swipe knob can travel.
 pub const SWIPE_TRAVEL: f32 = 130.;
 
-pub struct PowerTimer {
+pub struct PeaSystem {
     pub dark: bool,
     pub lang: Lang,
     pub action: Action,
@@ -30,7 +30,7 @@ pub struct PowerTimer {
     root: FocusHandle,
 }
 
-impl PowerTimer {
+impl PeaSystem {
     pub fn new(cx: &mut Context<Self>) -> Self {
         // Keeps the clock and the countdown fresh.
         cx.spawn(async move |this, cx| {
@@ -121,7 +121,7 @@ impl PowerTimer {
     }
 }
 
-impl Render for PowerTimer {
+impl Render for PeaSystem {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::new(self.dark);
         let t = self.lang.text();

@@ -2,9 +2,9 @@ use gpui::{
     Context, Div, FontWeight, KeyDownEvent, MouseButton, ScrollWheelEvent, div, prelude::*, px,
 };
 
-use crate::{app::PowerTimer, theme::Theme};
+use crate::{app::PeaSystem, theme::Theme};
 
-pub fn time_fields(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
+pub fn time_fields(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) -> Div {
     let labels = state.lang.text().time_labels;
 
     div().flex().gap(px(8.)).children((0..3).map(|i| {

@@ -18,13 +18,13 @@ fn main() {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(620.), px(520.))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Power Timer".into()),
+                    title: Some("peaSystem".into()),
                     appears_transparent: true,
                     ..Default::default()
                 }),
                 ..Default::default()
             },
-            |_, cx| cx.new(app::PowerTimer::new),
+            |_, cx| cx.new(app::PeaSystem::new),
         )
         .detach_and_log_err(cx);
         cx.activate(true);

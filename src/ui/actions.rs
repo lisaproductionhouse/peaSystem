@@ -1,8 +1,8 @@
 use gpui::{Context, Div, div, prelude::*, px, svg};
 
-use crate::{app::PowerTimer, model::Action, theme::Theme};
+use crate::{app::PeaSystem, model::Action, theme::Theme};
 
-pub fn action_grid(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
+pub fn action_grid(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) -> Div {
     div().flex().flex_col().gap(px(8.)).children(
         Action::ALL.chunks(4).enumerate().map(|(row, actions)| {
             div()

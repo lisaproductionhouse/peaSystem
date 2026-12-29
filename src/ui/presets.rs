@@ -1,8 +1,8 @@
 use gpui::{Context, Div, div, prelude::*, px};
 
-use crate::{app::PowerTimer, model::PRESETS, theme::Theme};
+use crate::{app::PeaSystem, model::PRESETS, theme::Theme};
 
-pub fn preset_row(state: &PowerTimer, theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
+pub fn preset_row(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) -> Div {
     div()
         .flex()
         .gap(px(8.))

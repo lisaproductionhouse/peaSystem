@@ -2,7 +2,7 @@ use gpui::{
     App, ClickEvent, Context, Div, FontWeight, Rgba, Stateful, Svg, Window, div, prelude::*, px, rgb, svg,
 };
 
-use crate::{app::PowerTimer, i18n::Lang, theme::Theme};
+use crate::{app::PeaSystem, i18n::Lang, theme::Theme};
 
 fn icon(path: &'static str, size: f32, color: Rgba) -> Svg {
     svg().path(path).size(px(size)).flex_none().text_color(color)
@@ -43,7 +43,7 @@ pub fn header(
         .flex_1()
         .text_size(px(16.))
         .font_weight(FontWeight::BOLD)
-        .child("Power Timer");
+        .child("peaSystem");
 
     let theme_icon = if dark { "icons/sun.svg" } else { "icons/moon.svg" };
 
@@ -69,7 +69,7 @@ pub fn header(
 }
 
 /// EN | VI | CN. `occlude` keeps clicks from dragging the window.
-pub fn lang_switch(current: Lang, theme: Theme, cx: &mut Context<PowerTimer>) -> Div {
+pub fn lang_switch(current: Lang, theme: Theme, cx: &mut Context<PeaSystem>) -> Div {
     div()
         .flex()
         .flex_none()
