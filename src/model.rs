@@ -110,3 +110,32 @@ impl TimeInput {
         true
     }
 }
+
+#[derive(Clone, Copy)]
+pub struct BackgroundTask {
+    pub id: usize,
+    pub name: &'static str,
+    pub detail: &'static str,
+    pub status: &'static str,
+    pub icon: &'static str,
+    pub critical: bool,
+}
+
+pub fn sample_tasks() -> Vec<BackgroundTask> {
+    let full = BackgroundTask {
+        id: 1,
+        name: "Smart Trigger: Battery Full",
+        detail: "— notify me",
+        status: "READY · NOTIFY ME",
+        icon: "icons/battery-full.svg",
+        critical: false,
+    };
+    let low = BackgroundTask {
+        id: 0,
+        name: "Smart Trigger: Battery Critical",
+        icon: "icons/battery-low.svg",
+        critical: true,
+        ..full
+    };
+    vec![low, full]
+}

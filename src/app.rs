@@ -1,7 +1,7 @@
 use gpui::{Context, FocusHandle, Window, div, prelude::*, px};
 
 use crate::{
-    model::{Action, TimeInput},
+    model::{Action, BackgroundTask, TimeInput, sample_tasks},
     theme::Theme,
     ui,
 };
@@ -11,6 +11,7 @@ pub struct PowerTimer {
     pub action: Action,
     pub time: TimeInput,
     pub focus: [FocusHandle; 3],
+    pub tasks: Vec<BackgroundTask>,
 }
 
 impl PowerTimer {
@@ -20,6 +21,7 @@ impl PowerTimer {
             action: Action::Sleep,
             time: TimeInput::new(30 * 60),
             focus: std::array::from_fn(|_| cx.focus_handle()),
+            tasks: sample_tasks(),
         }
     }
 }
@@ -50,7 +52,8 @@ impl Render for PowerTimer {
             .child(ui::section_title("QUICK PRESETS", theme))
             .child(ui::preset_row(self, theme, cx))
             .child(ui::section_title("CUSTOM TIME", theme))
-            .child(ui::time_fields(self, theme, cx));
+            .child(ui::time_fields(self, theme, cx))
+            .child(ui::task_list(self, theme, cx));
 
         div()
             .size_full()

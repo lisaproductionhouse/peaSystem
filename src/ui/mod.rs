@@ -1,6 +1,7 @@
 mod actions;
 mod header;
 mod presets;
+mod tasks;
 mod time_fields;
 
 use gpui::{Div, FontWeight, div, prelude::*, px};
@@ -8,6 +9,7 @@ use gpui::{Div, FontWeight, div, prelude::*, px};
 pub use actions::action_grid;
 pub use header::header;
 pub use presets::preset_row;
+pub use tasks::task_list;
 pub use time_fields::time_fields;
 
 use crate::theme::Theme;
