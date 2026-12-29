@@ -2,6 +2,7 @@
 use gpui::{Context, Entity, Window, div, prelude::*};
 
 use crate::{
+    config,
     theme::{is_dark, theme, toggle},
     tools::power::PowerView,
     ui::chip,
@@ -73,6 +74,7 @@ impl Render for Shell {
                     .w_12()
                     .on_click(cx.listener(|_, _, _, cx| {
                         toggle();
+                        config::save("theme", &is_dark().to_string());
                         cx.notify();
                     })),
             ))

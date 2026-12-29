@@ -1,11 +1,12 @@
 //! Dữ liệu và cách tính lịch, không phụ thuộc giao diện.
 use jiff::{Zoned, civil::Date};
+use serde::{Deserialize, Serialize};
 
 const DAY_MIN: i32 = 24 * 60;
 const MAX_DURATION_MIN: i32 = 99 * 60 + 59;
 pub const WEEKDAYS: [&str; 7] = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum PowerAction {
     Shutdown,
     Restart,
@@ -37,7 +38,7 @@ impl PowerAction {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Mode {
     At,
     Countdown,
@@ -76,10 +77,13 @@ impl Field {
     }
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
 pub struct Schedule {
     pub action: PowerAction,
     pub mode: Mode,
     /// Ngày đã chọn (chế độ Thời điểm).
+    #[serde(skip, default = "today")]
     pub date: Date,
     /// Phút trong ngày (Thời điểm, Lặp lại).
     pub at_min: i32,
@@ -90,6 +94,12 @@ pub struct Schedule {
     pub days: [bool; 7],
     pub remind: bool,
     pub remind_min: i32,
+    /// Buộc đóng ứng dụng khi tắt máy, khởi động lại, đăng xuất.
+    pub force: bool,
+}
+
+fn today() -> Date {
+    Zoned::now().date()
 }
 
 impl Default for Schedule {
@@ -97,7 +107,7 @@ impl Default for Schedule {
         Self {
             action: PowerAction::Shutdown,
             mode: Mode::Countdown,
-            date: Zoned::now().date(),
+            date: today(),
             at_min: 23 * 60,
             countdown_min: 60,
             idle_min: 30,
@@ -105,6 +115,7 @@ impl Default for Schedule {
             days: [true, true, true, true, true, false, false],
             remind: true,
             remind_min: 5,
+            force: false,
         }
     }
 }

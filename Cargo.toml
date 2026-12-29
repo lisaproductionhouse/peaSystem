@@ -8,6 +8,18 @@ gpui = "0.3.0"
 gpui_platform = "0.3.0"
 jiff = "0.2" # gpui đã dùng sẵn, không tăng thêm đáng kể
 tray-icon = "0.28"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Power",
+    "Win32_System_Shutdown",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [profile.release]
 lto = true

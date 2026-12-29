@@ -157,6 +157,7 @@ impl PowerView {
         } else {
             ("Chưa bắt đầu".to_string(), t.muted)
         };
+        let note = if self.dry_run { format!("Chạy thử · {note}") } else { note };
         div()
             .flex()
             .flex_col()
@@ -182,12 +183,16 @@ impl PowerView {
 
         let actions = PowerAction::ALL.chunks(3).enumerate().map(|(row, items)| {
             div().flex().gap_2().children(items.iter().enumerate().map(|(i, &action)| {
-                chip(("action", row * 3 + i), action.label(), s.action == action).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.schedule.action = action;
-                        cx.notify();
-                    }),
-                )
+                // Máy chưa bật ngủ đông thì làm mờ, không cho chọn.
+                let available = action != PowerAction::Hibernate || self.hibernate_available;
+                chip(("action", row * 3 + i), action.label(), s.action == action)
+                    .when(!available, |c| c.opacity(0.35))
+                    .when(available, |c| {
+                        c.on_click(cx.listener(move |this, _, _, cx| {
+                            this.schedule.action = action;
+                            cx.notify();
+                        }))
+                    })
             }))
         });
 
@@ -266,6 +271,22 @@ impl PowerView {
             .child(toggle)
             .when(s.remind, |row| row.child(self.number(Field::Remind, "phút", cx)));
 
+        let forceable = matches!(
+            s.action,
+            PowerAction::Shutdown | PowerAction::Restart | PowerAction::SignOut
+        );
+        let force = chip("force", if s.force { "Bật" } else { "Tắt" }, s.force)
+            .flex_none()
+            .w_12()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.schedule.force = !this.schedule.force;
+                cx.notify();
+            }));
+        let warning = div()
+            .text_xs()
+            .text_color(theme().danger)
+            .child("Dữ liệu chưa lưu sẽ bị mất");
+
         div()
             .flex()
             .flex_col()
@@ -274,6 +295,8 @@ impl PowerView {
             .child(div().flex().gap_2().children(modes))
             .child(fields)
             .child(field("Nhắc trước", remind))
+            .when(forceable, |form| form.child(field("Buộc đóng ứng dụng", force)))
+            .when(forceable && s.force, |form| form.child(warning))
     }
 }
 
@@ -303,6 +326,7 @@ impl Render for PowerView {
                 } else {
                     this.notice = None;
                     this.arm();
+                    this.persist();
                     cx.notify();
                 }
             }));
