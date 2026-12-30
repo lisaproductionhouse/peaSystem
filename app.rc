@@ -1,0 +1,2 @@
+// Resource 1 is the icon GPUI gives its windows; the tray loads it too.
+1 ICON "assets/logo.ico"

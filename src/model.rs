@@ -121,6 +121,8 @@ pub fn sample_tasks() -> Vec<BackgroundTask> {
 
 /// How late a timer may still run. Any later means the PC slept through it.
 const GRACE: TimeDelta = TimeDelta::minutes(2);
+/// How long before the end the reminder goes out.
+const REMINDER_SECS: u32 = 5 * 60;
 
 #[derive(Clone, Copy)]
 pub struct Countdown {
@@ -151,6 +153,12 @@ impl Countdown {
     pub fn seconds_left(&self, now: DateTime<Local>) -> u32 {
         let ms = (self.at - now).num_milliseconds().max(0);
         (ms as u64).div_ceil(1000) as u32
+    }
+
+    /// Countdowns no longer than the notice itself get none: it would pop up at
+    /// once.
+    pub fn in_reminder_window(&self, now: DateTime<Local>) -> bool {
+        self.total > REMINDER_SECS && self.seconds_left(now) <= REMINDER_SECS
     }
 
     pub fn due(&self, now: DateTime<Local>) -> Due {
@@ -217,5 +225,18 @@ mod tests {
         assert!(matches!(countdown.due(after(90_000)), Due::Now));
         assert!(matches!(countdown.due(after(210_000)), Due::Now));
         assert!(matches!(countdown.due(after(210_001)), Due::Missed));
+    }
+
+    #[test]
+    fn reminder_starts_five_minutes_before_the_end_of_longer_countdowns() {
+        let start = Local::now();
+        let after = |secs| start + TimeDelta::seconds(secs);
+
+        let long = Countdown::new(Action::Shutdown, 600, start);
+        assert!(!long.in_reminder_window(after(299)));
+        assert!(long.in_reminder_window(after(300)));
+
+        let short = Countdown::new(Action::Shutdown, 300, start);
+        assert!(!short.in_reminder_window(start));
     }
 }

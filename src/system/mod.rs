@@ -1,13 +1,23 @@
-//! The only part of the app that changes anything on the PC.
+//! Everything that talks to Windows.
 
 mod audio;
+mod battery;
+mod instance;
 mod power;
+mod toast;
+mod tray;
+mod window;
 
 use windows::core::Result;
 
 use crate::model::Action;
 
-pub use power::hibernate_available;
+pub use battery::has_battery;
+pub use instance::Instance;
+pub use power::{KeepAwake, hibernate_available};
+pub use toast::register_toast_icon;
+pub use tray::{Tray, TrayCommand, TrayLabels};
+pub use window::NativeWindow;
 
 /// Runs the action right away. Sleep and hibernate only return once the PC has
 /// woken up again, so call this off the UI thread.

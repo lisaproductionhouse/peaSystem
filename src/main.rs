@@ -2,6 +2,7 @@
 
 mod app;
 mod assets;
+mod background;
 mod i18n;
 mod model;
 mod system;
@@ -11,8 +12,21 @@ mod ui;
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 use gpui_platform::application;
 
+/// How Windows knows the app, for instance on its notifications.
+const APP_ID: &str = "peaSystem";
+
 fn main() {
-    application().with_assets(assets::Assets).run(|cx: &mut App| {
+    let dry_run = std::env::args().any(|arg| arg == "--dry-run");
+    // A test run gets its own slot, so it can sit next to the real app.
+    let slot = if dry_run { "peaSystem-dry-run" } else { APP_ID };
+    let Some(instance) = system::Instance::claim(slot) else {
+        return;
+    };
+
+    application().with_assets(assets::Assets).run(move |cx: &mut App| {
+        cx.set_app_identity(APP_ID, "peaSystem");
+        system::register_toast_icon(APP_ID);
+
         let bounds = Bounds::centered(None, size(px(640.), px(640.)), cx);
         cx.open_window(
             WindowOptions {
@@ -25,7 +39,12 @@ fn main() {
                 }),
                 ..Default::default()
             },
-            |window, cx| cx.new(|cx| app::PeaSystem::new(window, cx)),
+            move |window, cx| {
+                cx.new(|cx| {
+                    background::start(instance, window, cx);
+                    app::PeaSystem::new(window, cx, dry_run)
+                })
+            },
         )
         .detach_and_log_err(cx);
         cx.activate(true);

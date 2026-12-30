@@ -8,6 +8,8 @@ anyhow = "1"
 chrono = "0.4"
 gpui = "=0.3.0"
 gpui_platform = "=0.3.0"
+raw-window-handle = "0.6"
+tray-icon = "0.29"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Media_Audio",
@@ -17,7 +19,12 @@ windows = { version = "0.62", features = [
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Power",
     "Win32_System_Shutdown",
+    "Win32_System_SystemServices",
     "Win32_System_Threading",
     "Win32_System_Variant",
     "Win32_UI_WindowsAndMessaging",
 ] }
+windows-registry = "0.6"
+
+[build-dependencies]
+embed-resource = "3"

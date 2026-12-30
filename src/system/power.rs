@@ -1,4 +1,4 @@
-//! Shut down, restart, sign out, sleep, hibernate, lock and screen-off.
+//! Shut down, restart, sign out, sleep, hibernate, lock, screen-off and keep-awake.
 
 use windows::{
     Win32::{
@@ -9,18 +9,23 @@ use windows::{
         },
         System::{
             Power::{
-                GetPwrCapabilities, IsPwrHibernateAllowed, SYSTEM_POWER_CAPABILITIES,
-                SetSuspendState,
+                GetPwrCapabilities, IsPwrHibernateAllowed, PowerCreateRequest,
+                PowerRequestExecutionRequired, PowerRequestSystemRequired, PowerSetRequest,
+                SYSTEM_POWER_CAPABILITIES, SetSuspendState,
             },
             Shutdown::{
                 EWX_FORCEIFHUNG, EWX_LOGOFF, EWX_POWEROFF, EWX_REBOOT, EWX_SHUTDOWN,
                 EXIT_WINDOWS_FLAGS, ExitWindowsEx, LockWorkStation, SHTDN_REASON_FLAG_PLANNED,
             },
-            Threading::{GetCurrentProcess, OpenProcessToken},
+            SystemServices::POWER_REQUEST_CONTEXT_VERSION,
+            Threading::{
+                GetCurrentProcess, OpenProcessToken, POWER_REQUEST_CONTEXT_SIMPLE_STRING,
+                REASON_CONTEXT, REASON_CONTEXT_0,
+            },
         },
         UI::WindowsAndMessaging::{HWND_BROADCAST, PostMessageW, SC_MONITORPOWER, WM_SYSCOMMAND},
     },
-    core::{Error, Owned, PCWSTR, Result},
+    core::{Error, Owned, PCWSTR, PWSTR, Result},
 };
 
 pub fn shutdown() -> Result<()> {
@@ -69,6 +74,38 @@ pub fn display_off() -> Result<()> {
 
 pub fn hibernate_available() -> bool {
     unsafe { IsPwrHibernateAllowed() }
+}
+
+/// Stops Windows from sleeping by itself for as long as this value lives; the
+/// screen may still turn off.
+///
+/// Sleep the user asks for (power button, lid, Start menu) still happens, and on
+/// battery a Modern Standby PC gives up five minutes after its sleep timeout.
+pub struct KeepAwake {
+    /// Closing the handle withdraws the requests.
+    _request: Owned<HANDLE>,
+}
+
+impl KeepAwake {
+    /// `reason` is what `powercfg /requests` lists for the app.
+    pub fn request(reason: &str) -> Option<Self> {
+        let mut reason: Vec<u16> = reason.encode_utf16().chain([0]).collect();
+        let context = REASON_CONTEXT {
+            Version: POWER_REQUEST_CONTEXT_VERSION,
+            Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,
+            Reason: REASON_CONTEXT_0 {
+                SimpleReasonString: PWSTR(reason.as_mut_ptr()),
+            },
+        };
+        unsafe {
+            let request = Owned::new(PowerCreateRequest(&context).ok()?);
+            PowerSetRequest(*request, PowerRequestSystemRequired).ok()?;
+            // Modern Standby also suspends apps once the screen is off. Older
+            // PCs do not need this, so it is fine for it to fail.
+            PowerSetRequest(*request, PowerRequestExecutionRequired).ok();
+            Some(Self { _request: request })
+        }
+    }
 }
 
 /// Force-closes only apps that have stopped responding. An app that is asking

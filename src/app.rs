@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::rc::Rc;
 
 use chrono::Local;
 use gpui::{
@@ -7,9 +7,10 @@ use gpui::{
 };
 
 use crate::{
+    background,
     i18n::Lang,
-    model::{Action, BackgroundTask, Countdown, Due, Outcome, Phase, TimeInput, sample_tasks},
-    system,
+    model::{Action, BackgroundTask, Countdown, Due, Outcome, Phase, TimeInput, hms, sample_tasks},
+    system::{self, KeepAwake, Tray, TrayLabels},
     theme::Theme,
     ui,
 };
@@ -29,6 +30,12 @@ pub struct PeaSystem {
     dry_run: bool,
     /// False when Windows has hibernation switched off.
     pub can_hibernate: bool,
+    has_battery: bool,
+    /// Holds the PC awake while a countdown runs.
+    awake: Option<KeepAwake>,
+    /// Whether this countdown's reminder has gone out.
+    reminded: bool,
+    pub tray: Option<Rc<Tray>>,
     pub reminder: bool,
     /// How far left the swipe knob has been dragged.
     pub swiped: f32,
@@ -37,20 +44,7 @@ pub struct PeaSystem {
 }
 
 impl PeaSystem {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        // Keeps the clock and the countdown fresh.
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(200))
-                    .await;
-                if this.update(cx, |this, cx| this.tick(cx)).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-
+    pub fn new(window: &mut Window, cx: &mut Context<Self>, dry_run: bool) -> Self {
         let root = cx.focus_handle();
         // So that Enter and Esc work before anything has been clicked.
         window.focus(&root, cx);
@@ -63,8 +57,12 @@ impl PeaSystem {
             focus: std::array::from_fn(|_| cx.focus_handle()),
             tasks: sample_tasks(),
             phase: Phase::Idle,
-            dry_run: std::env::args().any(|arg| arg == "--dry-run"),
+            dry_run,
             can_hibernate: system::hibernate_available(),
+            has_battery: system::has_battery(),
+            awake: None,
+            reminded: false,
+            tray: None,
             reminder: true,
             swiped: 0.,
             swipe_from: None,
@@ -72,24 +70,33 @@ impl PeaSystem {
         }
     }
 
-    fn tick(&mut self, cx: &mut Context<Self>) {
+    /// Called several times a second.
+    pub fn tick(&mut self, cx: &mut Context<Self>) {
         if let Phase::Running(countdown) = self.phase {
-            match countdown.due(Local::now()) {
-                Due::NotYet => {}
+            let now = Local::now();
+            match countdown.due(now) {
+                Due::NotYet => {
+                    if self.reminder && !self.reminded && countdown.in_reminder_window(now) {
+                        self.reminded = true;
+                        background::remind(countdown, now, self.lang, cx);
+                    }
+                }
                 Due::Now => self.fire(countdown.action, cx),
-                Due::Missed => self.finish(countdown.action, Outcome::Missed),
+                Due::Missed => self.finish(countdown.action, Outcome::Missed, cx),
             }
         }
+        // The clock and the countdown move even when nothing else changes.
         cx.notify();
     }
 
     /// The countdown reached zero: run the action.
     fn fire(&mut self, action: Action, cx: &mut Context<Self>) {
         if self.dry_run {
-            self.finish(action, Outcome::DryRun);
+            self.finish(action, Outcome::DryRun, cx);
             return;
         }
-        self.finish(action, Outcome::Sent);
+        // First, so that nothing holds the PC awake when it is asked to sleep.
+        self.finish(action, Outcome::Sent, cx);
 
         // In the background, because sleeping only returns after the PC wakes.
         let command = cx.background_spawn(async move { system::perform(action) });
@@ -98,8 +105,7 @@ impl PeaSystem {
             this.update(cx, |this, cx| {
                 // Unless the screen has moved on in the meantime.
                 if matches!(this.phase, Phase::Done(done, Outcome::Sent) if done == action) {
-                    this.phase = Phase::Done(action, Outcome::Failed(error.message()));
-                    cx.notify();
+                    this.finish(action, Outcome::Failed(error.message()), cx);
                 }
             })
             .ok();
@@ -107,9 +113,24 @@ impl PeaSystem {
         .detach();
     }
 
-    fn finish(&mut self, action: Action, outcome: Outcome) {
-        self.phase = Phase::Done(action, outcome);
+    fn finish(&mut self, action: Action, outcome: Outcome, cx: &mut Context<Self>) {
         self.reset_swipe();
+        self.set_phase(Phase::Done(action, outcome.clone()), cx);
+        background::report(action, &outcome, self.lang, cx);
+    }
+
+    /// The only way the phase changes, so that the PC is held awake exactly
+    /// while a countdown runs.
+    fn set_phase(&mut self, phase: Phase, cx: &mut Context<Self>) {
+        if self.is_running() && !matches!(phase, Phase::Running(_)) {
+            background::withdraw_reminder(cx);
+        }
+        self.awake = match phase {
+            Phase::Running(_) => KeepAwake::request("peaSystem countdown"),
+            _ => None,
+        };
+        self.phase = phase;
+        cx.notify();
     }
 
     fn reset_swipe(&mut self) {
@@ -117,11 +138,34 @@ impl PeaSystem {
         self.swiped = 0.;
     }
 
-    fn cancel(&mut self, cx: &mut Context<Self>) {
+    pub fn cancel(&mut self, cx: &mut Context<Self>) {
         if self.is_running() {
-            self.phase = Phase::Idle;
             self.reset_swipe();
-            cx.notify();
+            self.set_phase(Phase::Idle, cx);
+        }
+    }
+
+    /// Whether closing the window should leave the app in the tray: there is a
+    /// countdown to run or a battery to watch.
+    pub fn stays_in_tray(&self) -> bool {
+        self.tray.is_some() && (self.is_running() || (self.has_battery && !self.tasks.is_empty()))
+    }
+
+    pub fn tray_labels(&self) -> TrayLabels {
+        let t = self.lang.text();
+        let tooltip = match self.phase {
+            Phase::Running(countdown) => t
+                .tray_running
+                .replace("{action}", t.actions[countdown.action as usize])
+                .replace("{time}", &hms(countdown.seconds_left(Local::now()))),
+            _ => "peaSystem".to_string(),
+        };
+        TrayLabels {
+            tooltip,
+            open: t.open_app,
+            cancel: t.cancel_timer,
+            quit: t.quit,
+            can_cancel: self.is_running(),
         }
     }
 
@@ -134,12 +178,13 @@ impl PeaSystem {
         let total = self.time.total();
         match self.phase {
             Phase::Idle if total > 0 => {
-                self.phase = Phase::Running(Countdown::new(self.action, total, Local::now()));
+                self.reminded = false;
+                let countdown = Countdown::new(self.action, total, Local::now());
+                self.set_phase(Phase::Running(countdown), cx);
             }
-            Phase::Done(..) => self.phase = Phase::Idle,
-            _ => return,
+            Phase::Done(..) => self.set_phase(Phase::Idle, cx),
+            _ => {}
         }
-        cx.notify();
     }
 
     pub fn swipe_start(&mut self, x: Pixels) {
