@@ -4,6 +4,7 @@ mod app;
 mod assets;
 mod i18n;
 mod model;
+mod system;
 mod theme;
 mod ui;
 
@@ -24,7 +25,7 @@ fn main() {
                 }),
                 ..Default::default()
             },
-            |_, cx| cx.new(app::PeaSystem::new),
+            |window, cx| cx.new(|cx| app::PeaSystem::new(window, cx)),
         )
         .detach_and_log_err(cx);
         cx.activate(true);

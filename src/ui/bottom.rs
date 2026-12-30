@@ -1,13 +1,14 @@
-use std::time::Instant;
-
+use chrono::Local;
 use gpui::{
-    Context, Div, FontWeight, MouseButton, MouseDownEvent, div, prelude::*, px, rgb, svg,
+    Context, Div, FontWeight, MouseButton, MouseDownEvent, SharedString, div, prelude::*, px, rgb,
+    svg,
 };
 
 use crate::{
     app::{PeaSystem, SWIPE_TRAVEL},
-    model::{Phase, clock_after, hms, span},
+    model::{Countdown, Outcome, Phase, hms, span},
     theme::Theme,
+    ui,
 };
 
 const SIDE: f32 = 200.;
@@ -29,7 +30,7 @@ pub fn bottom_bar(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) 
 /// Only shown while counting down; the empty box keeps the button centred.
 fn swipe_to_cancel(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) -> Div {
     let side = div().w(px(SIDE));
-    if !matches!(state.phase, Phase::Running { .. }) {
+    if !state.is_running() {
         return side;
     }
 
@@ -86,22 +87,33 @@ fn start_button(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) ->
     let white = rgb(0xffffff);
     let total = state.time.total();
     let t = state.lang.text();
-    let (time, label, caption) = match state.phase {
+    let (time, label, caption) = match &state.phase {
         Phase::Idle if total == 0 => (hms(0), t.set_time, String::new()),
         Phase::Idle => (hms(total), t.start, t.press_enter.to_string()),
-        Phase::Running { ends, .. } => {
-            let left = ends.saturating_duration_since(Instant::now());
-            let left = left.as_secs_f32().ceil() as u32;
+        Phase::Running(countdown) => {
+            let left = countdown.seconds_left(Local::now());
             (hms(left), t.running, t.press_esc.to_string())
         }
-        Phase::Done(action) => (
-            hms(0),
-            t.reset,
-            t.done.replace("{action}", t.actions[action as usize]),
-        ),
+        Phase::Done(action, outcome) => {
+            let template = match outcome {
+                Outcome::Sent => t.done_sent,
+                Outcome::DryRun => t.done_dry_run,
+                Outcome::Missed => t.done_missed,
+                Outcome::Failed(_) => t.done_failed,
+            };
+            let caption = template.replace("{action}", t.actions[*action as usize]);
+            (hms(0), t.reset, caption)
+        }
     };
-    let running = matches!(state.phase, Phase::Running { .. });
-    let enabled = !running && (total > 0 || matches!(state.phase, Phase::Done(_)));
+    // Why nothing happened, shown when hovering the caption.
+    let detail: Option<SharedString> = match &state.phase {
+        Phase::Done(_, Outcome::Missed) => Some(t.missed_detail.into()),
+        Phase::Done(_, Outcome::Failed(error)) => Some(error.clone().into()),
+        _ => None,
+    };
+    let lang = state.lang;
+    let running = state.is_running();
+    let enabled = !running && (total > 0 || matches!(state.phase, Phase::Done(..)));
 
     let face = div()
         .size_full()
@@ -147,22 +159,22 @@ fn start_button(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) ->
         .child(button)
         .child(
             div()
+                .id("caption")
                 .h(px(16.))
                 .text_size(px(12.))
                 .text_color(theme.muted)
+                .when_some(detail, |this, detail| {
+                    this.tooltip(ui::tooltip(detail, theme, lang))
+                })
                 .child(caption),
         )
 }
 
 fn trigger_card(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) -> Div {
-    let (at, action, total) = match state.phase {
-        Phase::Running {
-            at, action, total, ..
-        } => (at, action, total),
-        _ => {
-            let total = state.time.total();
-            (clock_after(total), state.action, total)
-        }
+    // While idle, preview what starting right now would schedule.
+    let Countdown { action, total, at } = match state.phase {
+        Phase::Running(countdown) => countdown,
+        _ => Countdown::new(state.action, state.time.total(), Local::now()),
     };
     let reminder = state.reminder;
     let t = state.lang.text();

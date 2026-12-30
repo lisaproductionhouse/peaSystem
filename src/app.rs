@@ -1,5 +1,6 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use chrono::Local;
 use gpui::{
     Context, FocusHandle, KeyDownEvent, MouseButton, MouseMoveEvent, Pixels, Window, div,
     prelude::*, px,
@@ -7,7 +8,8 @@ use gpui::{
 
 use crate::{
     i18n::Lang,
-    model::{Action, BackgroundTask, Phase, TimeInput, sample_tasks},
+    model::{Action, BackgroundTask, Countdown, Due, Outcome, Phase, TimeInput, sample_tasks},
+    system,
     theme::Theme,
     ui,
 };
@@ -23,6 +25,10 @@ pub struct PeaSystem {
     pub focus: [FocusHandle; 3],
     pub tasks: Vec<BackgroundTask>,
     pub phase: Phase,
+    /// Started with `--dry-run`: count down as usual, but run nothing.
+    dry_run: bool,
+    /// False when Windows has hibernation switched off.
+    pub can_hibernate: bool,
     pub reminder: bool,
     /// How far left the swipe knob has been dragged.
     pub swiped: f32,
@@ -31,7 +37,7 @@ pub struct PeaSystem {
 }
 
 impl PeaSystem {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         // Keeps the clock and the countdown fresh.
         cx.spawn(async move |this, cx| {
             loop {
@@ -45,6 +51,10 @@ impl PeaSystem {
         })
         .detach();
 
+        let root = cx.focus_handle();
+        // So that Enter and Esc work before anything has been clicked.
+        window.focus(&root, cx);
+
         Self {
             dark: false,
             lang: Lang::En,
@@ -53,43 +63,80 @@ impl PeaSystem {
             focus: std::array::from_fn(|_| cx.focus_handle()),
             tasks: sample_tasks(),
             phase: Phase::Idle,
+            dry_run: std::env::args().any(|arg| arg == "--dry-run"),
+            can_hibernate: system::hibernate_available(),
             reminder: true,
             swiped: 0.,
             swipe_from: None,
-            root: cx.focus_handle(),
+            root,
         }
     }
 
     fn tick(&mut self, cx: &mut Context<Self>) {
-        if let Phase::Running { ends, action, .. } = self.phase {
-            if Instant::now() >= ends {
-                self.phase = Phase::Done(action);
-                self.swipe_from = None;
-                self.swiped = 0.;
+        if let Phase::Running(countdown) = self.phase {
+            match countdown.due(Local::now()) {
+                Due::NotYet => {}
+                Due::Now => self.fire(countdown.action, cx),
+                Due::Missed => self.finish(countdown.action, Outcome::Missed),
             }
         }
         cx.notify();
     }
 
+    /// The countdown reached zero: run the action.
+    fn fire(&mut self, action: Action, cx: &mut Context<Self>) {
+        if self.dry_run {
+            self.finish(action, Outcome::DryRun);
+            return;
+        }
+        self.finish(action, Outcome::Sent);
+
+        // In the background, because sleeping only returns after the PC wakes.
+        let command = cx.background_spawn(async move { system::perform(action) });
+        cx.spawn(async move |this, cx| {
+            let Err(error) = command.await else { return };
+            this.update(cx, |this, cx| {
+                // Unless the screen has moved on in the meantime.
+                if matches!(this.phase, Phase::Done(done, Outcome::Sent) if done == action) {
+                    this.phase = Phase::Done(action, Outcome::Failed(error.message()));
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn finish(&mut self, action: Action, outcome: Outcome) {
+        self.phase = Phase::Done(action, outcome);
+        self.reset_swipe();
+    }
+
+    fn reset_swipe(&mut self) {
+        self.swipe_from = None;
+        self.swiped = 0.;
+    }
+
     fn cancel(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.phase, Phase::Running { .. }) {
+        if self.is_running() {
             self.phase = Phase::Idle;
-            self.swipe_from = None;
-            self.swiped = 0.;
+            self.reset_swipe();
             cx.notify();
         }
     }
 
     pub fn is_running(&self) -> bool {
-        matches!(self.phase, Phase::Running { .. })
+        matches!(self.phase, Phase::Running(_))
     }
 
     /// Shared by the round button and the Enter key.
     pub fn press_start(&mut self, cx: &mut Context<Self>) {
         let total = self.time.total();
         match self.phase {
-            Phase::Idle if total > 0 => self.phase = Phase::start(self.action, total),
-            Phase::Done(_) => self.phase = Phase::Idle,
+            Phase::Idle if total > 0 => {
+                self.phase = Phase::Running(Countdown::new(self.action, total, Local::now()));
+            }
+            Phase::Done(..) => self.phase = Phase::Idle,
             _ => return,
         }
         cx.notify();
@@ -125,7 +172,7 @@ impl Render for PeaSystem {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::new(self.dark);
         let t = self.lang.text();
-        let running = matches!(self.phase, Phase::Running { .. });
+        let running = self.is_running();
         let toggle = cx.listener(|this: &mut Self, _, _, cx| {
             this.dark = !this.dark;
             cx.notify();

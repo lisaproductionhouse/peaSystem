@@ -1,28 +1,12 @@
-use gpui::{Context, Div, FontWeight, Window, div, prelude::*, px, svg};
+use gpui::{Context, Div, FontWeight, div, prelude::*, px, svg};
 
 use crate::{
     app::PeaSystem,
     i18n::Lang,
     model::{BackgroundTask, sample_tasks},
     theme::Theme,
+    ui,
 };
-
-struct HelpTooltip(Theme, Lang);
-
-impl Render for HelpTooltip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .max_w(px(280.))
-            .px(px(10.))
-            .py(px(7.))
-            .rounded(px(6.))
-            .bg(self.0.text)
-            .text_color(self.0.surface)
-            .font_family(self.1.font())
-            .text_size(px(13.))
-            .child(self.1.text().tasks_help)
-    }
-}
 
 fn task_row(
     task: BackgroundTask,
@@ -118,7 +102,7 @@ pub fn task_list(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) -
         .border_color(theme.border)
         .text_color(theme.muted)
         .hover(move |style| style.border_color(theme.accent))
-        .tooltip(move |_, cx| cx.new(|_| HelpTooltip(theme, lang)).into())
+        .tooltip(ui::tooltip(lang.text().tasks_help, theme, lang))
         .child("?");
 
     let title = div()

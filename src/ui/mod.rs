@@ -5,6 +5,7 @@ mod presets;
 mod tasks;
 mod time_fields;
 mod titlebar;
+mod tooltip;
 
 use gpui::{Div, FontWeight, div, prelude::*, px};
 
@@ -15,6 +16,7 @@ pub use presets::preset_row;
 pub use tasks::task_list;
 pub use time_fields::time_fields;
 pub use titlebar::title_bar;
+pub use tooltip::tooltip;
 
 use crate::theme::Theme;
 

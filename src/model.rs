@@ -1,6 +1,4 @@
-//! UI state and mock data. Nothing here touches the real system.
-use std::time::{Duration, Instant};
-
+//! App state and time arithmetic. Nothing here touches the PC.
 use chrono::{DateTime, Local, TimeDelta};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -121,32 +119,69 @@ pub fn sample_tasks() -> Vec<BackgroundTask> {
     ]
 }
 
+/// How late a timer may still run. Any later means the PC slept through it.
+const GRACE: TimeDelta = TimeDelta::minutes(2);
+
 #[derive(Clone, Copy)]
-pub enum Phase {
-    Idle,
-    Running {
-        ends: Instant,
-        at: DateTime<Local>,
-        action: Action,
-        total: u32,
-    },
-    /// The mock countdown reached zero. Nothing is executed.
-    Done(Action),
+pub struct Countdown {
+    pub action: Action,
+    pub total: u32,
+    /// A wall-clock time, so that a nap in between does not push it back.
+    pub at: DateTime<Local>,
 }
 
-impl Phase {
-    pub fn start(action: Action, total: u32) -> Self {
-        Self::Running {
-            ends: Instant::now() + Duration::from_secs(total.into()),
-            at: clock_after(total),
+/// Whether a countdown should run now.
+pub enum Due {
+    NotYet,
+    Now,
+    /// The PC was asleep when the time came.
+    Missed,
+}
+
+impl Countdown {
+    pub fn new(action: Action, total: u32, now: DateTime<Local>) -> Self {
+        Self {
             action,
             total,
+            at: now + TimeDelta::seconds(total.into()),
+        }
+    }
+
+    /// Rounded up, so that 00:00:00 only shows once the time is reached.
+    pub fn seconds_left(&self, now: DateTime<Local>) -> u32 {
+        let ms = (self.at - now).num_milliseconds().max(0);
+        (ms as u64).div_ceil(1000) as u32
+    }
+
+    pub fn due(&self, now: DateTime<Local>) -> Due {
+        let late = now - self.at;
+        if late < TimeDelta::zero() {
+            Due::NotYet
+        } else if late <= GRACE {
+            Due::Now
+        } else {
+            Due::Missed
         }
     }
 }
 
-pub fn clock_after(secs: u32) -> DateTime<Local> {
-    Local::now() + TimeDelta::seconds(secs.into())
+#[derive(Clone)]
+pub enum Phase {
+    Idle,
+    Running(Countdown),
+    Done(Action, Outcome),
+}
+
+/// How a countdown ended.
+#[derive(Clone)]
+pub enum Outcome {
+    /// Windows was asked to do it.
+    Sent,
+    /// Started with `--dry-run`, so nothing was run.
+    DryRun,
+    Missed,
+    /// What Windows answered.
+    Failed(String),
 }
 
 pub fn hms(secs: u32) -> String {
@@ -163,4 +198,24 @@ pub fn span(secs: u32, units: [&str; 3]) -> String {
         .map(|(value, unit)| format!("{value}{unit}"))
         .collect();
     format!("+{}", text.join(" "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn countdown_is_due_at_its_time_and_missed_after_the_grace_period() {
+        let start = Local::now();
+        let countdown = Countdown::new(Action::Sleep, 90, start);
+        let after = |ms| start + TimeDelta::milliseconds(ms);
+
+        assert_eq!(countdown.seconds_left(start), 90);
+        assert_eq!(countdown.seconds_left(after(89_001)), 1);
+        assert_eq!(countdown.seconds_left(after(90_000)), 0);
+        assert!(matches!(countdown.due(after(89_999)), Due::NotYet));
+        assert!(matches!(countdown.due(after(90_000)), Due::Now));
+        assert!(matches!(countdown.due(after(210_000)), Due::Now));
+        assert!(matches!(countdown.due(after(210_001)), Due::Missed));
+    }
 }
