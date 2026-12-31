@@ -1,6 +1,13 @@
 //! What the cleaner screen shows, and which parts of it are picked.
 
-use crate::chrome::{Profile, ProfileSize};
+use std::{
+    cmp::Reverse,
+    path::{Path, PathBuf},
+};
+
+use crate::chrome::{
+    AI_MODELS, PROFILE_CACHE, Profile, ProfileSize, SHARED_CACHE, WEB_APP_CACHE, name_order,
+};
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum Status {
@@ -15,9 +22,48 @@ pub enum Status {
     Missing,
 }
 
+/// Where things stand between the CLEAN button and the result.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum Stage {
+    #[default]
+    Picking,
+    Confirming,
+    /// Chrome has to go first. `background`: it has no window left. `stuck`:
+    /// closing it did not work.
+    ChromeOpen {
+        background: bool,
+        stuck: bool,
+    },
+    WaitingForQuit,
+    Closing {
+        seconds_left: u32,
+    },
+    Cleaning {
+        done: usize,
+        total: usize,
+    },
+    Finished {
+        freed: u64,
+        left: u64,
+        dry_run: bool,
+    },
+}
+
+impl Stage {
+    /// Work is under way, so the app must not go away with its window.
+    pub fn busy(self) -> bool {
+        matches!(
+            self,
+            Self::WaitingForQuit | Self::Closing { .. } | Self::Cleaning { .. }
+        )
+    }
+}
+
 pub struct Row {
     pub profile: Profile,
     pub size: ProfileSize,
+    /// False while `size` is still to be found.
+    pub measured: bool,
     pub picked: bool,
 }
 
@@ -32,6 +78,9 @@ pub struct Cleaner {
     pub pick_web_apps: bool,
     pub pick_ai: bool,
     pub chrome_running: bool,
+    pub stage: Stage,
+    /// Profile folders kept at the top of the list and offered in the tray.
+    pub pinned: Vec<String>,
 }
 
 impl Default for Cleaner {
@@ -45,32 +94,80 @@ impl Default for Cleaner {
             pick_web_apps: false,
             pick_ai: false,
             chrome_running: false,
+            stage: Stage::Picking,
+            pinned: Vec::new(),
         }
     }
 }
 
 impl Cleaner {
-    /// Takes in a finished scan, biggest first, keeping what was unticked.
-    pub fn show(&mut self, scan: Vec<(Profile, ProfileSize)>, shared: u64, ai: u64) {
-        let unticked: Vec<&str> = self
-            .rows
-            .iter()
-            .filter(|row| !row.picked)
-            .map(|row| row.profile.folder.as_str())
-            .collect();
-        let mut rows: Vec<Row> = scan
+    /// Lists the profiles a scan has found, before measuring them. What is
+    /// already known of a profile stays.
+    pub fn list(&mut self, profiles: Vec<Profile>) {
+        let mut old = std::mem::take(&mut self.rows);
+        self.rows = profiles
             .into_iter()
-            .map(|(profile, size)| Row {
-                picked: !unticked.contains(&profile.folder.as_str()),
-                profile,
-                size,
+            .map(|profile| {
+                let known = old
+                    .iter()
+                    .position(|row| row.profile.folder == profile.folder);
+                match known.map(|i| old.swap_remove(i)) {
+                    Some(row) => Row { profile, ..row },
+                    None => Row {
+                        profile,
+                        size: ProfileSize::default(),
+                        measured: false,
+                        picked: true,
+                    },
+                }
             })
             .collect();
-        rows.sort_by_key(|row| std::cmp::Reverse(row.size.total));
-        self.rows = rows;
+        self.sort();
+    }
+
+    pub fn measured(&mut self, folder: &str, size: ProfileSize) {
+        if let Some(row) = self
+            .rows
+            .iter_mut()
+            .find(|row| row.profile.folder == folder)
+        {
+            row.size = size;
+            row.measured = true;
+        }
+    }
+
+    /// Ends a scan: only now is the list put in order of size.
+    pub fn finish(&mut self, shared: u64, ai: u64) {
         self.shared = shared;
         self.ai = ai;
         self.status = Status::Ready;
+        self.sort();
+    }
+
+    /// Pinned profiles first, each group biggest first, then by name.
+    fn sort(&mut self) {
+        let pinned = &self.pinned;
+        self.rows.sort_by_cached_key(|row| {
+            let loose = !pinned.contains(&row.profile.folder);
+            (
+                loose,
+                Reverse(row.size.total),
+                name_order(&row.profile.name),
+            )
+        });
+    }
+
+    pub fn is_pinned(&self, folder: &str) -> bool {
+        self.pinned.iter().any(|pinned| pinned == folder)
+    }
+
+    pub fn toggle_pin(&mut self, folder: &str) {
+        if self.is_pinned(folder) {
+            self.pinned.retain(|pinned| pinned != folder);
+        } else {
+            self.pinned.push(folder.to_string());
+        }
+        self.sort();
     }
 
     pub fn pick_all(&mut self, picked: bool) {
@@ -82,6 +179,10 @@ impl Cleaner {
 
     /// Picks the profiles whose total size is over `bytes`.
     pub fn pick_larger_than(&mut self, bytes: u64) {
+        // Until then some sizes are unknown.
+        if self.status != Status::Ready {
+            return;
+        }
         for row in &mut self.rows {
             row.picked = row.size.total > bytes;
         }
@@ -101,6 +202,26 @@ impl Cleaner {
     /// Web app data of the picked profiles.
     pub fn web_app_bytes(&self) -> u64 {
         self.picked().map(|row| row.size.web_apps).sum()
+    }
+
+    /// The folders to empty for what is picked: each a root and the listed
+    /// folders in it.
+    pub fn jobs(&self, user_data: &Path) -> Vec<(PathBuf, Vec<&'static str>)> {
+        let mut dirs = PROFILE_CACHE.to_vec();
+        if self.pick_web_apps {
+            dirs.extend_from_slice(WEB_APP_CACHE);
+        }
+        let mut jobs: Vec<_> = self
+            .picked()
+            .map(|row| (row.profile.path.clone(), dirs.clone()))
+            .collect();
+        if self.pick_shared {
+            jobs.push((user_data.to_path_buf(), SHARED_CACHE.to_vec()));
+        }
+        if self.pick_ai {
+            jobs.push((user_data.to_path_buf(), AI_MODELS.to_vec()));
+        }
+        jobs
     }
 
     /// What cleaning what is picked would free.
@@ -160,11 +281,17 @@ mod tests {
             };
             (profile, size)
         };
+        let show = |cleaner: &mut Cleaner, found: Vec<(Profile, ProfileSize)>| {
+            cleaner.list(found.iter().map(|(profile, _)| profile.clone()).collect());
+            for (profile, size) in found {
+                cleaner.measured(&profile.folder, size);
+            }
+            cleaner.finish(4, 8);
+        };
         let mut cleaner = Cleaner::default();
-        cleaner.show(
+        show(
+            &mut cleaner,
             vec![scan("small", 10, 1, 2), scan("big", 100, 20, 30)],
-            4,
-            8,
         );
         assert_eq!(cleaner.rows[0].profile.folder, "big");
         assert_eq!(cleaner.reclaimable(), 1 + 20 + 4);
@@ -175,13 +302,24 @@ mod tests {
         cleaner.pick_ai = true;
         assert_eq!(cleaner.reclaimable(), 20 + 4 + 30 + 8);
 
+        // One job per picked profile, then the shared folders and the models.
+        let jobs = cleaner.jobs(Path::new("data"));
+        assert_eq!(jobs.len(), 3);
+        assert_eq!(jobs[0].0, Path::new("big"));
+        assert_eq!(jobs[0].1.len(), PROFILE_CACHE.len() + WEB_APP_CACHE.len());
+        assert_eq!(jobs[2].1, AI_MODELS);
+
         // A rescan keeps what was unticked.
-        cleaner.show(
+        show(
+            &mut cleaner,
             vec![scan("small", 10, 1, 2), scan("big", 100, 20, 30)],
-            4,
-            8,
         );
         assert!(!cleaner.rows[1].picked);
+
+        cleaner.toggle_pin("small");
+        assert_eq!(cleaner.rows[0].profile.folder, "small");
+        cleaner.toggle_pin("small");
+        assert_eq!(cleaner.rows[0].profile.folder, "big");
 
         assert_eq!(format_size(0, false), "0 MB");
         assert_eq!(format_size(1, false), "1 KB");

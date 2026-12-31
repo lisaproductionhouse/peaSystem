@@ -4,6 +4,7 @@ mod app;
 mod assets;
 mod background;
 mod chrome;
+mod clean_flow;
 mod cleaner;
 mod i18n;
 mod model;

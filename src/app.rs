@@ -2,13 +2,13 @@ use std::{path::PathBuf, rc::Rc};
 
 use chrono::Local;
 use gpui::{
-    Context, FocusHandle, KeyDownEvent, MouseButton, MouseMoveEvent, Pixels, Window, div,
+    Context, FocusHandle, KeyDownEvent, MouseButton, MouseMoveEvent, Pixels, Task, Window, div,
     prelude::*, px,
 };
 
 use crate::{
     background, chrome,
-    cleaner::{Cleaner, Status},
+    cleaner::{Cleaner, Stage, Status},
     i18n::Lang,
     model::{
         Action, BackgroundTask, Battery, Countdown, Due, Outcome, Phase, TaskChange, TimeInput,
@@ -33,6 +33,10 @@ pub struct PeaSystem {
     pub view: View,
     pub cleaner: Cleaner,
     ticks: u32,
+    /// The clean-up under way, which dropping stops.
+    pub cleaning: Option<Task<()>>,
+    /// Folder and name of each pinned Chrome profile, for the tray.
+    pub pinned_profiles: Vec<(String, String)>,
     pub dark: bool,
     pub lang: Lang,
     pub action: Action,
@@ -41,7 +45,7 @@ pub struct PeaSystem {
     pub tasks: Vec<BackgroundTask>,
     pub phase: Phase,
     /// Started with `--dry-run`: count down as usual, but run nothing.
-    dry_run: bool,
+    pub dry_run: bool,
     /// False when Windows has hibernation switched off.
     pub can_hibernate: bool,
     /// The latest reading; `None` on a PC without a battery.
@@ -90,8 +94,13 @@ impl PeaSystem {
 
         Self {
             view: View::Timer,
-            cleaner: Cleaner::default(),
+            cleaner: Cleaner {
+                pinned: saved.pinned.clone(),
+                ..Cleaner::default()
+            },
+            pinned_profiles: named_pins(&saved.pinned),
             ticks: 0,
+            cleaning: None,
             dark: saved.dark,
             lang: saved.lang,
             action,
@@ -122,6 +131,11 @@ impl PeaSystem {
         // Every couple of seconds, and only while someone is looking.
         if self.view == View::Cleaner && self.ticks.is_multiple_of(10) {
             self.cleaner.chrome_running = system::chrome_running();
+            // Quit before being asked to: nothing is in the way any more.
+            let asked = matches!(self.cleaner.stage, Stage::ChromeOpen { .. });
+            if asked && !self.cleaner.chrome_running {
+                self.cleaner.stage = Stage::Confirming;
+            }
         }
         if let Phase::Running(countdown) = self.phase {
             let now = Local::now();
@@ -150,6 +164,7 @@ impl PeaSystem {
             seconds: self.time.total(),
             reminder: self.reminder,
             tasks: self.tasks.iter().map(|task| task.trigger).collect(),
+            pinned: self.cleaner.pinned.clone(),
         };
         if settings == self.saved {
             return;
@@ -174,19 +189,26 @@ impl PeaSystem {
         cx.notify();
     }
 
-    pub fn scan_chrome(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.cleaner.status, Status::Scanning { .. }) {
-            return;
-        }
-        let data = chrome::user_data_dir().filter(|data| data.join("Local State").is_file());
-        match data {
-            Some(data) => {
-                self.cleaner.status = Status::Scanning { done: 0, total: 0 };
-                background::scan_chrome(data, cx);
-            }
-            None => self.cleaner.status = Status::Missing,
-        }
+    pub fn toggle_pin(&mut self, folder: &str, cx: &mut Context<Self>) {
+        self.cleaner.toggle_pin(folder);
+        self.refresh_pins();
         cx.notify();
+    }
+
+    /// Names can change in Chrome, and profiles can be deleted there.
+    pub fn refresh_pins(&mut self) {
+        self.pinned_profiles = named_pins(&self.cleaner.pinned);
+    }
+
+    pub fn open_profile(&mut self, folder: &str, cx: &mut Context<Self>) {
+        let t = self.lang.text();
+        // The tray still offers profiles during a clean-up, which a new
+        // Chrome would get in the way of.
+        if self.cleaner.stage.busy() {
+            background::say(t.busy_cleaning, cx);
+        } else if !system::open_chrome_profile(folder) {
+            background::say(t.chrome_not_found, cx);
+        }
     }
 
     pub fn toggle_autostart(&mut self) {
@@ -268,7 +290,10 @@ impl PeaSystem {
     /// countdown to run or a battery to watch.
     pub fn stays_in_tray(&self) -> bool {
         let watching = self.battery.is_some() && !self.tasks.is_empty();
-        self.tray.is_some() && (self.is_running() || watching)
+        let working = self.is_running() || self.cleaner.stage.busy();
+        // Pinned profiles are there to be opened from the tray.
+        let offering = !self.pinned_profiles.is_empty();
+        self.tray.is_some() && (working || watching || offering)
     }
 
     pub fn tray_labels(&self) -> TrayLabels {
@@ -288,6 +313,8 @@ impl PeaSystem {
             autostart: t.start_with_windows,
             autostart_on: self.autostart,
             can_cancel: self.is_running(),
+            profiles_heading: t.chrome_profiles,
+            profiles: self.pinned_profiles.clone(),
         }
     }
 
@@ -397,7 +424,13 @@ impl Render for PeaSystem {
                 match event.keystroke.key.as_str() {
                     "escape" if timer => this.cancel(cx),
                     "enter" if timer => this.press_start(cx),
-                    "escape" => this.show_view(View::Timer, window, cx),
+                    // Backs out of a question first, then leaves the screen.
+                    "escape" => match this.cleaner.stage {
+                        Stage::Picking | Stage::Cleaning { .. } => {
+                            this.show_view(View::Timer, window, cx)
+                        }
+                        _ => this.reset_clean(cx),
+                    },
                     _ => {}
                 }
             }))
@@ -438,4 +471,8 @@ impl Render for PeaSystem {
                     .child(panel),
             )
     }
+}
+
+fn named_pins(folders: &[String]) -> Vec<(String, String)> {
+    chrome::user_data_dir().map_or_else(Vec::new, |data| chrome::named_profiles(&data, folders))
 }

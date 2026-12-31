@@ -1,18 +1,15 @@
 //! What goes on behind the window: the ticking clock, the tray, notifications
 //! and closing to the tray.
 
-use std::{path::PathBuf, rc::Rc, time::Duration};
+use std::{rc::Rc, time::Duration};
 
 use chrono::{DateTime, Local};
 use gpui::{
-    AnyWindowHandle, AppContext as _, AsyncApp, Context, SystemNotification,
-    SystemNotificationAction, Window,
+    AnyWindowHandle, AsyncApp, Context, SystemNotification, SystemNotificationAction, Window,
 };
 
 use crate::{
     app::PeaSystem,
-    chrome,
-    cleaner::Status,
     i18n::Lang,
     model::{Action, Countdown, Outcome, Trigger},
     system::{Instance, NativeWindow, Tray, TrayCommand},
@@ -126,6 +123,10 @@ fn run(
             for command in commands {
                 match command {
                     TrayCommand::Open => reveal(native.as_ref(), window, cx),
+                    TrayCommand::OpenProfile(folder) => {
+                        this.update(cx, |this, cx| this.open_profile(&folder, cx))
+                            .ok();
+                    }
                     TrayCommand::ToggleAutostart => {
                         this.update(cx, |this, _| this.toggle_autostart()).ok();
                     }
@@ -150,46 +151,14 @@ fn run(
     .detach();
 }
 
-/// Measures Chrome's folders off the UI thread, one profile at a time so that
-/// progress can be shown.
-pub fn scan_chrome(data: PathBuf, cx: &mut Context<PeaSystem>) {
-    cx.spawn(async move |this, cx| {
-        let root = data.clone();
-        let profiles = cx
-            .background_spawn(async move { chrome::profiles(&root) })
-            .await;
-        let total = profiles.len();
-        let mut scan = Vec::with_capacity(total);
-        for profile in profiles {
-            let done = scan.len();
-            let shown = this.update(cx, |this, cx| {
-                this.cleaner.status = Status::Scanning { done, total };
-                cx.notify();
-            });
-            if shown.is_err() {
-                return;
-            }
-            let measured = cx
-                .background_spawn(async move {
-                    let size = chrome::measure_profile(&profile.path);
-                    (profile, size)
-                })
-                .await;
-            scan.push(measured);
-        }
-        let (shared, ai) = cx
-            .background_spawn(async move {
-                let shared = chrome::dirs_size(&data, chrome::SHARED_CACHE);
-                (shared, chrome::dirs_size(&data, chrome::AI_MODELS))
-            })
-            .await;
-        this.update(cx, |this, cx| {
-            this.cleaner.show(scan, shared, ai);
-            cx.notify();
-        })
-        .ok();
-    })
-    .detach();
+/// A one-line notification.
+pub fn say(title: &'static str, cx: &mut Context<PeaSystem>) {
+    cx.show_system_notification(SystemNotification {
+        tag: RESULT.into(),
+        title: title.into(),
+        body: "".into(),
+        actions: Vec::new(),
+    });
 }
 
 /// "Shutdown in 5 min", with a button to call it off.

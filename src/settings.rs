@@ -22,6 +22,8 @@ pub struct Settings {
     pub seconds: u32,
     pub reminder: bool,
     pub tasks: Vec<Trigger>,
+    /// Folders of the pinned Chrome profiles.
+    pub pinned: Vec<String>,
 }
 
 impl Default for Settings {
@@ -33,6 +35,7 @@ impl Default for Settings {
             seconds: 30 * 60,
             reminder: true,
             tasks: vec![Trigger::BatteryCritical, Trigger::BatteryFull],
+            pinned: Vec::new(),
         }
     }
 }
@@ -77,6 +80,7 @@ mod tests {
             seconds: 90,
             reminder: false,
             tasks: vec![Trigger::BatteryFull],
+            pinned: vec!["Profile 3".into()],
         };
         save(&path, &changed).unwrap();
         save(&path, &changed).unwrap();

@@ -96,6 +96,49 @@ fn profile_names(user_data: &Path) -> HashMap<String, (String, String)> {
         .collect()
 }
 
+/// Those of `folders` that are still profiles, with the names Chrome shows,
+/// in name order.
+pub fn named_profiles(user_data: &Path, folders: &[String]) -> Vec<(String, String)> {
+    if folders.is_empty() {
+        return Vec::new();
+    }
+    let names = profile_names(user_data);
+    let mut found: Vec<_> = folders
+        .iter()
+        .filter(|folder| user_data.join(folder).join("Preferences").is_file())
+        .map(|folder| {
+            let name = names.get(folder).map_or(folder, |(name, _)| name);
+            (folder.clone(), name.clone())
+        })
+        .collect();
+    found.sort_by_cached_key(|(_, name)| name_order(name));
+    found
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Part {
+    Number(u128),
+    Text(String),
+}
+
+/// Ignores case and counts numbers, so "Fate6" comes before "Fate11".
+pub fn name_order(name: &str) -> impl Ord + use<> {
+    let mut parts = Vec::new();
+    let mut rest = name;
+    while let Some(first) = rest.chars().next() {
+        let digits = first.is_ascii_digit();
+        let end = rest.find(|c: char| c.is_ascii_digit() != digits);
+        let (part, tail) = rest.split_at(end.unwrap_or(rest.len()));
+        parts.push(if digits {
+            Part::Number(part.parse().unwrap_or(u128::MAX))
+        } else {
+            Part::Text(part.to_lowercase())
+        });
+        rest = tail;
+    }
+    parts
+}
+
 #[derive(Clone, Copy, Default)]
 pub struct ProfileSize {
     /// Everything in the profile, to sort and pick profiles by.
@@ -118,6 +161,66 @@ pub fn dirs_size(root: &Path, dirs: &[&str]) -> u64 {
         .filter_map(|dir| real_dir(root, dir))
         .map(|dir| folder_size(&dir))
         .sum()
+}
+
+/// What a clean-up freed, and what would not go.
+#[derive(Clone, Copy, Default)]
+pub struct Cleared {
+    pub freed: u64,
+    pub left: u64,
+}
+
+/// Empties the listed folders of `root`; the folders themselves stay.
+pub fn clear_dirs(root: &Path, dirs: &[&str]) -> Cleared {
+    let mut cleared = Cleared::default();
+    for folder in dirs.iter().filter_map(|dir| real_dir(root, dir)) {
+        let before = folder_size(&folder);
+        empty(&folder);
+        let after = folder_size(&folder);
+        cleared.freed += before.saturating_sub(after);
+        cleared.left += after;
+    }
+    cleared
+}
+
+/// Deletes what is in `folder`. Links stay, and so does all they lead to; so
+/// do files that are in use.
+fn empty(folder: &Path) {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if is_link(&metadata) {
+            continue;
+        }
+        let path = entry.path();
+        if metadata.is_dir() {
+            empty(&path);
+            // Fails, as it should, while anything is left inside.
+            let _ = fs::remove_dir(&path);
+        } else {
+            remove_file(&path, &metadata);
+        }
+    }
+}
+
+/// Like `Remove-Item -Force`: read-only files go too.
+fn remove_file(path: &Path, metadata: &fs::Metadata) {
+    if fs::remove_file(path).is_ok() {
+        return;
+    }
+    let mut permissions = metadata.permissions();
+    if permissions.readonly() {
+        // On Windows this only clears the read-only attribute.
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        if fs::set_permissions(path, permissions).is_ok() {
+            let _ = fs::remove_file(path);
+        }
+    }
 }
 
 /// `root` joined with `relative`, if every step below `root` is a real folder.
@@ -212,11 +315,26 @@ mod tests {
 
         let found = profiles(&data);
         assert_eq!(found.len(), 1);
+        let pinned = ["Default".to_string(), "Deleted".to_string()];
+        let named = named_profiles(&data, &pinned);
+        assert_eq!(named, [("Default".to_string(), "Work".to_string())]);
+        assert!(name_order("fate6") < name_order("Fate11"));
         assert_eq!((&*found[0].name, &*found[0].account), ("Work", "a@b.c"));
         let size = measure_profile(&found[0].path);
         assert_eq!((size.total, size.cache, size.web_apps), (117, 10, 5));
         assert_eq!(dirs_size(&data, SHARED_CACHE), 7);
         assert_eq!(dirs_size(&data, AI_MODELS), 3);
+
+        let cleared = clear_dirs(&found[0].path, PROFILE_CACHE);
+        assert_eq!((cleared.freed, cleared.left), (10, 0));
+        assert!(data.join("Default/Cache").is_dir());
+        assert!(!data.join("Default/Cache/Cache_Data").exists());
+        assert!(data.join("Default/Cookies").is_file());
+        assert!(data.join("Default/Service Worker/CacheStorage/b").is_file());
+        assert!(root.join("outside/precious").is_file());
+        #[cfg(unix)]
+        assert!(data.join("Default/Cache/link").exists());
+        assert_eq!(dirs_size(&data, SHARED_CACHE), 7);
         fs::remove_dir_all(root).unwrap();
     }
 }
