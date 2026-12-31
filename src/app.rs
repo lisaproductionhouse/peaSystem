@@ -7,7 +7,8 @@ use gpui::{
 };
 
 use crate::{
-    background,
+    background, chrome,
+    cleaner::{Cleaner, Status},
     i18n::Lang,
     model::{
         Action, BackgroundTask, Battery, Countdown, Due, Outcome, Phase, TaskChange, TimeInput,
@@ -22,7 +23,16 @@ use crate::{
 /// Distance the swipe knob can travel.
 pub const SWIPE_TRAVEL: f32 = 130.;
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum View {
+    Timer,
+    Cleaner,
+}
+
 pub struct PeaSystem {
+    pub view: View,
+    pub cleaner: Cleaner,
+    ticks: u32,
     pub dark: bool,
     pub lang: Lang,
     pub action: Action,
@@ -79,6 +89,9 @@ impl PeaSystem {
         .detach();
 
         Self {
+            view: View::Timer,
+            cleaner: Cleaner::default(),
+            ticks: 0,
             dark: saved.dark,
             lang: saved.lang,
             action,
@@ -105,6 +118,11 @@ impl PeaSystem {
     /// Called several times a second.
     pub fn tick(&mut self, cx: &mut Context<Self>) {
         self.watch_battery(cx);
+        self.ticks = self.ticks.wrapping_add(1);
+        // Every couple of seconds, and only while someone is looking.
+        if self.view == View::Cleaner && self.ticks.is_multiple_of(10) {
+            self.cleaner.chrome_running = system::chrome_running();
+        }
         if let Phase::Running(countdown) = self.phase {
             let now = Local::now();
             match countdown.due(now) {
@@ -141,6 +159,34 @@ impl PeaSystem {
             settings::save(path, &settings).ok();
         }
         self.saved = settings;
+    }
+
+    pub fn show_view(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
+        self.view = view;
+        // A focused time field may be gone now; keys should still be heard.
+        window.focus(&self.root, cx);
+        if view == View::Cleaner {
+            self.cleaner.chrome_running = system::chrome_running();
+            if self.cleaner.status == Status::Idle {
+                self.scan_chrome(cx);
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn scan_chrome(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.cleaner.status, Status::Scanning { .. }) {
+            return;
+        }
+        let data = chrome::user_data_dir().filter(|data| data.join("Local State").is_file());
+        match data {
+            Some(data) => {
+                self.cleaner.status = Status::Scanning { done: 0, total: 0 };
+                background::scan_chrome(data, cx);
+            }
+            None => self.cleaner.status = Status::Missing,
+        }
+        cx.notify();
     }
 
     pub fn toggle_autostart(&mut self) {
@@ -299,36 +345,6 @@ impl Render for PeaSystem {
             cx.notify();
         });
 
-        // Locked while the countdown runs, so the screen matches what was started.
-        let pickers = div()
-            .relative()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .child(ui::section_title(t.action, theme))
-            .child(ui::action_grid(self, theme, cx))
-            .child(ui::section_title(t.quick_presets, theme))
-            .child(ui::preset_row(self, theme, cx))
-            .child(ui::section_title(t.custom_time, theme))
-            .child(ui::time_fields(self, theme, cx))
-            .when(running, |this| {
-                this.opacity(0.5)
-                    .child(div().absolute().top_0().left_0().size_full().occlude())
-            });
-
-        let content = div()
-            .id("content")
-            .flex_1()
-            .min_h(px(0.))
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .px(px(12.))
-            .pt(px(10.))
-            .child(pickers)
-            .child(ui::task_list(self, theme, cx));
-
         let panel = div()
             .flex_1()
             .min_h(px(0.))
@@ -337,16 +353,51 @@ impl Render for PeaSystem {
             .rounded(px(14.))
             .border_1()
             .border_color(theme.border)
-            .bg(theme.surface)
-            .child(content)
-            .child(ui::bottom_bar(self, theme, cx));
+            .bg(theme.surface);
+        let panel = if self.view == View::Cleaner {
+            panel.child(ui::cleaner_view(self, theme, cx))
+        } else {
+            // Locked while the countdown runs, so the screen matches what was started.
+            let pickers = div()
+                .relative()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(ui::section_title(t.action, theme))
+                .child(ui::action_grid(self, theme, cx))
+                .child(ui::section_title(t.quick_presets, theme))
+                .child(ui::preset_row(self, theme, cx))
+                .child(ui::section_title(t.custom_time, theme))
+                .child(ui::time_fields(self, theme, cx))
+                .when(running, |this| {
+                    this.opacity(0.5)
+                        .child(div().absolute().top_0().left_0().size_full().occlude())
+                });
+
+            let content = div()
+                .id("content")
+                .flex_1()
+                .min_h(px(0.))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .px(px(12.))
+                .pt(px(10.))
+                .child(pickers)
+                .child(ui::task_list(self, theme, cx));
+
+            panel.child(content).child(ui::bottom_bar(self, theme, cx))
+        };
 
         div()
             .track_focus(&self.root)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                let timer = this.view == View::Timer;
                 match event.keystroke.key.as_str() {
-                    "escape" => this.cancel(cx),
-                    "enter" => this.press_start(cx),
+                    "escape" if timer => this.cancel(cx),
+                    "enter" if timer => this.press_start(cx),
+                    "escape" => this.show_view(View::Timer, window, cx),
                     _ => {}
                 }
             }))
@@ -368,7 +419,11 @@ impl Render for PeaSystem {
             .font_family(self.lang.font())
             .bg(theme.bg)
             .text_color(theme.text)
-            .child(ui::title_bar(theme, ui::header(theme, self.dark, toggle, ui::lang_switch(self.lang, theme, cx))))
+            .child({
+                let langs = ui::lang_switch(self.lang, theme, cx);
+                let views = ui::view_buttons(self.view, theme, cx);
+                ui::title_bar(theme, ui::header(theme, self.dark, toggle, langs, views))
+            })
             .child(
                 // Capped so a maximised window does not pull everything apart.
                 div()

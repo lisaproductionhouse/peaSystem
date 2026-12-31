@@ -179,27 +179,10 @@ fn trigger_card(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) ->
     let reminder = state.reminder;
     let t = state.lang.text();
 
-    let switch = div()
-        .id("reminder")
-        .relative()
-        .w(px(44.))
-        .h(px(24.))
-        .rounded_full()
-        .bg(if reminder { theme.accent } else { theme.border })
-        .cursor_pointer().active(|style| style.opacity(0.75))
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.reminder = !this.reminder;
-            cx.notify();
-        }))
-        .child(
-            div()
-                .absolute()
-                .top(px(3.))
-                .left(px(if reminder { 23. } else { 3. }))
-                .size(px(18.))
-                .rounded_full()
-                .bg(rgb(0xffffff)),
-        );
+    let switch = ui::switch("reminder", reminder, theme).on_click(cx.listener(|this, _, _, cx| {
+        this.reminder = !this.reminder;
+        cx.notify();
+    }));
 
     let details = div()
         .flex()

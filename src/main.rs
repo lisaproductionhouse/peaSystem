@@ -3,6 +3,8 @@
 mod app;
 mod assets;
 mod background;
+mod chrome;
+mod cleaner;
 mod i18n;
 mod model;
 mod settings;

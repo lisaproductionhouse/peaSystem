@@ -14,7 +14,7 @@ macro_rules! icons {
         )),*];
     };
 }
-icons!("menu", "power", "alarm", "bolt", "grid", "moon", "sun", "restart", "lock", "laptop", "logout", "display-off", "mute", "pulse", "close", "battery-low", "battery-full", "minimize", "maximize");
+icons!("menu", "power", "alarm", "bolt", "grid", "moon", "sun", "restart", "lock", "laptop", "logout", "display-off", "mute", "pulse", "close", "battery-low", "battery-full", "minimize", "maximize", "broom", "check");
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {

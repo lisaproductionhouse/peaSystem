@@ -2,7 +2,11 @@ use gpui::{
     App, ClickEvent, Context, Div, FontWeight, Rgba, Stateful, Svg, Window, div, prelude::*, px, rgb, svg,
 };
 
-use crate::{app::PeaSystem, i18n::Lang, theme::Theme};
+use crate::{
+    app::{PeaSystem, View},
+    i18n::Lang,
+    theme::Theme,
+};
 
 fn icon(path: &'static str, size: f32, color: Rgba) -> Svg {
     svg().path(path).size(px(size)).flex_none().text_color(color)
@@ -28,6 +32,7 @@ pub fn header(
     dark: bool,
     on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     langs: Div,
+    views: [Stateful<Div>; 2],
 ) -> Div {
     let logo = div()
         .size(px(28.))
@@ -56,8 +61,7 @@ pub fn header(
         .child(round_button("menu", "icons/menu.svg", theme))
         .child(logo)
         .child(title)
-        .child(round_button("alarm", "icons/alarm.svg", theme))
-        .child(round_button("bolt", "icons/bolt.svg", theme))
+        .children(views)
         .child(round_button("grid", "icons/grid.svg", theme))
         .child(langs)
         .child(
@@ -66,6 +70,28 @@ pub fn header(
                 .hover(move |style| style.border_color(theme.accent))
                 .on_click(on_toggle),
         )
+}
+
+/// The alarm button shows the timer, the broom the cleaner, lit while open.
+pub fn view_buttons(view: View, theme: Theme, cx: &mut Context<PeaSystem>) -> [Stateful<Div>; 2] {
+    let lit = Theme {
+        text: theme.accent,
+        chip: theme.accent_soft,
+        border: theme.accent,
+        ..theme
+    };
+    let broom = if view == View::Cleaner { lit } else { theme };
+    [
+        ("alarm", "icons/alarm.svg", theme, View::Timer),
+        ("broom", "icons/broom.svg", broom, View::Cleaner),
+    ]
+    .map(|(id, path, look, target)| {
+        round_button(id, path, look)
+            .cursor_pointer()
+            .active(|style| style.opacity(0.75))
+            .hover(move |style| style.border_color(theme.accent))
+            .on_click(cx.listener(move |this, _, window, cx| this.show_view(target, window, cx)))
+    })
 }
 
 /// EN | VI | CN. `occlude` keeps clicks from dragging the window.
