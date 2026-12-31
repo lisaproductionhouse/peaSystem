@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{path::PathBuf, rc::Rc};
 
 use chrono::Local;
 use gpui::{
@@ -9,7 +9,11 @@ use gpui::{
 use crate::{
     background,
     i18n::Lang,
-    model::{Action, BackgroundTask, Countdown, Due, Outcome, Phase, TimeInput, hms, sample_tasks},
+    model::{
+        Action, BackgroundTask, Battery, Countdown, Due, Outcome, Phase, TaskChange, TimeInput,
+        default_tasks, hms,
+    },
+    settings::{self, Settings},
     system::{self, KeepAwake, Tray, TrayLabels},
     theme::Theme,
     ui,
@@ -30,12 +34,18 @@ pub struct PeaSystem {
     dry_run: bool,
     /// False when Windows has hibernation switched off.
     pub can_hibernate: bool,
-    has_battery: bool,
+    /// The latest reading; `None` on a PC without a battery.
+    pub battery: Option<Battery>,
     /// Holds the PC awake while a countdown runs.
     awake: Option<KeepAwake>,
     /// Whether this countdown's reminder has gone out.
     reminded: bool,
     pub tray: Option<Rc<Tray>>,
+    /// Whether this copy starts with Windows.
+    autostart: bool,
+    settings_path: Option<PathBuf>,
+    /// The settings as last written there.
+    saved: Settings,
     pub reminder: bool,
     /// How far left the swipe knob has been dragged.
     pub swiped: f32,
@@ -49,21 +59,43 @@ impl PeaSystem {
         // So that Enter and Esc work before anything has been clicked.
         window.focus(&root, cx);
 
+        let settings_path = settings::path();
+        let saved = settings_path
+            .as_deref()
+            .map_or_else(Settings::default, settings::load);
+        let can_hibernate = system::hibernate_available();
+        // Hibernation may have been switched off since it was picked.
+        let action = match saved.action {
+            Action::Hibernate if !can_hibernate => Action::Sleep,
+            action => action,
+        };
+        let mut tasks = default_tasks();
+        tasks.retain(|task| saved.tasks.contains(&task.trigger));
+
+        cx.on_app_quit(|this, _| {
+            this.persist();
+            async {}
+        })
+        .detach();
+
         Self {
-            dark: false,
-            lang: Lang::En,
-            action: Action::Sleep,
-            time: TimeInput::new(30 * 60),
+            dark: saved.dark,
+            lang: saved.lang,
+            action,
+            time: TimeInput::new(saved.seconds),
             focus: std::array::from_fn(|_| cx.focus_handle()),
-            tasks: sample_tasks(),
+            tasks,
             phase: Phase::Idle,
             dry_run,
-            can_hibernate: system::hibernate_available(),
-            has_battery: system::has_battery(),
+            can_hibernate,
+            battery: system::read_battery(),
             awake: None,
             reminded: false,
             tray: None,
-            reminder: true,
+            autostart: system::autostart_enabled(),
+            settings_path,
+            reminder: saved.reminder,
+            saved,
             swiped: 0.,
             swipe_from: None,
             root,
@@ -72,6 +104,7 @@ impl PeaSystem {
 
     /// Called several times a second.
     pub fn tick(&mut self, cx: &mut Context<Self>) {
+        self.watch_battery(cx);
         if let Phase::Running(countdown) = self.phase {
             let now = Local::now();
             match countdown.due(now) {
@@ -87,6 +120,46 @@ impl PeaSystem {
         }
         // The clock and the countdown move even when nothing else changes.
         cx.notify();
+        self.persist();
+    }
+
+    /// Writes the settings out if anything in them has changed.
+    fn persist(&mut self) {
+        let settings = Settings {
+            dark: self.dark,
+            lang: self.lang,
+            action: self.action,
+            seconds: self.time.total(),
+            reminder: self.reminder,
+            tasks: self.tasks.iter().map(|task| task.trigger).collect(),
+        };
+        if settings == self.saved {
+            return;
+        }
+        if let Some(path) = &self.settings_path {
+            // The next change tries again, and nothing else depends on this.
+            settings::save(path, &settings).ok();
+        }
+        self.saved = settings;
+    }
+
+    pub fn toggle_autostart(&mut self) {
+        system::set_autostart(!self.autostart);
+        self.autostart = system::autostart_enabled();
+    }
+
+    fn watch_battery(&mut self, cx: &mut Context<Self>) {
+        self.battery = system::read_battery();
+        let Some(battery) = self.battery else { return };
+        for task in &mut self.tasks {
+            match task.observe(battery) {
+                Some(TaskChange::Fired) => {
+                    background::warn_battery(task.trigger, battery.percent, self.lang, cx);
+                }
+                Some(TaskChange::Rearmed) => background::withdraw_battery_warning(task.trigger, cx),
+                None => {}
+            }
+        }
     }
 
     /// The countdown reached zero: run the action.
@@ -148,7 +221,8 @@ impl PeaSystem {
     /// Whether closing the window should leave the app in the tray: there is a
     /// countdown to run or a battery to watch.
     pub fn stays_in_tray(&self) -> bool {
-        self.tray.is_some() && (self.is_running() || (self.has_battery && !self.tasks.is_empty()))
+        let watching = self.battery.is_some() && !self.tasks.is_empty();
+        self.tray.is_some() && (self.is_running() || watching)
     }
 
     pub fn tray_labels(&self) -> TrayLabels {
@@ -165,6 +239,8 @@ impl PeaSystem {
             open: t.open_app,
             cancel: t.cancel_timer,
             quit: t.quit,
+            autostart: t.start_with_windows,
+            autostart_on: self.autostart,
             can_cancel: self.is_running(),
         }
     }

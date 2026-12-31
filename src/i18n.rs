@@ -1,6 +1,8 @@
 //! UI strings for EN / VI / CN.
 
-#[derive(Clone, Copy, PartialEq)]
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Lang {
     En,
     Vi,
@@ -65,6 +67,7 @@ pub struct Text {
     pub open_app: &'static str,
     pub quit: &'static str,
     pub tray_running: &'static str,
+    pub start_with_windows: &'static str,
     pub scheduled: &'static str,
     pub to_action: &'static str,
     pub notify_before: &'static str,
@@ -76,6 +79,12 @@ pub struct Text {
     pub ready: &'static str,
     pub no_tasks: &'static str,
     pub restore: &'static str,
+    pub notified: &'static str,
+    pub no_battery: &'static str,
+    pub full_title: &'static str,
+    pub full_body: &'static str,
+    pub critical_title: &'static str,
+    pub critical_body: &'static str,
 }
 
 static EN: Text = Text {
@@ -105,17 +114,24 @@ static EN: Text = Text {
     open_app: "Open peaSystem",
     quit: "Quit",
     tray_running: "{action} in {time}",
+    start_with_windows: "Start with Windows",
     scheduled: "SCHEDULED TRIGGER",
     to_action: "to {action}",
     notify_before: "Notify 5 min before",
     tasks_title: "ACTIVE BACKGROUND TASKS",
-    tasks_help: "Smart triggers watch for a condition, such as battery level. These are sample tasks.",
+    tasks_help: "Warns once when the battery reaches {full}% while charging, or drops to {critical}% on battery.",
     battery_full: "Smart Trigger: Battery Full",
     battery_critical: "Smart Trigger: Battery Critical",
     notify_me: "— notify me",
     ready: "READY · NOTIFY ME",
     no_tasks: "No background tasks",
-    restore: "Restore sample tasks",
+    restore: "Restore default tasks",
+    notified: "NOTIFIED",
+    no_battery: "NO BATTERY",
+    full_title: "Battery at {percent}%",
+    full_body: "You can unplug the charger to spare the battery.",
+    critical_title: "Battery low: {percent}% left",
+    critical_body: "Plug in now so you don't lose your work.",
 };
 
 static VI: Text = Text {
@@ -145,17 +161,24 @@ static VI: Text = Text {
     open_app: "Mở peaSystem",
     quit: "Thoát",
     tray_running: "{action} sau {time}",
+    start_with_windows: "Khởi động cùng Windows",
     scheduled: "LỊCH HẸN",
     to_action: "Hẹn: {action}",
     notify_before: "Báo trước 5 phút",
     tasks_title: "TÁC VỤ NỀN ĐANG HOẠT ĐỘNG",
-    tasks_help: "Kích hoạt thông minh theo dõi một điều kiện, ví dụ mức pin. Đây là các tác vụ mẫu.",
+    tasks_help: "Báo một lần khi pin đạt {full}% lúc đang sạc, hoặc còn {critical}% khi đang dùng pin.",
     battery_full: "Tự động: Pin đầy",
     battery_critical: "Tự động: Pin cực yếu",
     notify_me: "— báo cho tôi",
     ready: "SẴN SÀNG · SẼ BÁO",
     no_tasks: "Không có tác vụ nền",
-    restore: "Khôi phục tác vụ mẫu",
+    restore: "Khôi phục tác vụ mặc định",
+    notified: "ĐÃ BÁO",
+    no_battery: "KHÔNG CÓ PIN",
+    full_title: "Pin đã đạt {percent}%",
+    full_body: "Bạn có thể rút sạc để giữ pin bền hơn.",
+    critical_title: "Pin cực yếu: còn {percent}%",
+    critical_body: "Cắm sạc ngay để không mất việc đang làm.",
 };
 
 static CN: Text = Text {
@@ -185,15 +208,22 @@ static CN: Text = Text {
     open_app: "打开 peaSystem",
     quit: "退出",
     tray_running: "{time} 后{action}",
+    start_with_windows: "开机启动",
     scheduled: "定时触发",
     to_action: "定时：{action}",
     notify_before: "提前 5 分钟提醒",
     tasks_title: "活动后台任务",
-    tasks_help: "智能触发器会监测电池电量等条件。以下为示例任务。",
+    tasks_help: "充电时电量达到 {full}%，或用电池时降至 {critical}%，各提醒一次。",
     battery_full: "智能触发：电池已充满",
     battery_critical: "智能触发：电量严重不足",
     notify_me: "— 通知我",
     ready: "就绪 · 通知我",
     no_tasks: "没有后台任务",
-    restore: "恢复示例任务",
+    restore: "恢复默认任务",
+    notified: "已通知",
+    no_battery: "无电池",
+    full_title: "电量已达 {percent}%",
+    full_body: "可以拔掉充电器，以延长电池寿命。",
+    critical_title: "电量严重不足：仅剩 {percent}%",
+    critical_body: "请立即连接充电器，以免丢失工作。",
 };

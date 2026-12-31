@@ -1,6 +1,7 @@
 //! Everything that talks to Windows.
 
 mod audio;
+mod autostart;
 mod battery;
 mod instance;
 mod power;
@@ -12,7 +13,8 @@ use windows::core::Result;
 
 use crate::model::Action;
 
-pub use battery::has_battery;
+pub use autostart::{autostart_enabled, set_autostart};
+pub use battery::read_battery;
 pub use instance::Instance;
 pub use power::{KeepAwake, hibernate_available};
 pub use toast::register_toast_icon;

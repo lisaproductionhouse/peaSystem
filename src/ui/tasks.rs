@@ -2,24 +2,33 @@ use gpui::{Context, Div, FontWeight, div, prelude::*, px, svg};
 
 use crate::{
     app::PeaSystem,
+    background,
     i18n::Lang,
-    model::{BackgroundTask, sample_tasks},
+    model::{BATTERY_CRITICAL, BATTERY_FULL, BackgroundTask, Trigger, default_tasks},
     theme::Theme,
     ui,
 };
 
 fn task_row(
     task: BackgroundTask,
+    has_battery: bool,
     theme: Theme,
     lang: Lang,
     cx: &mut Context<PeaSystem>,
 ) -> Div {
     let t = lang.text();
-    let name = if task.critical { t.battery_critical } else { t.battery_full };
-    let id = task.id;
-    let tint = if task.critical { theme.danger } else { theme.accent };
+    let trigger = task.trigger;
+    let (name, tint) = match trigger {
+        Trigger::BatteryFull => (t.battery_full, theme.accent),
+        Trigger::BatteryCritical => (t.battery_critical, theme.danger),
+    };
+    let (status, status_color) = match (has_battery, task.fired) {
+        (false, _) => (t.no_battery, theme.muted),
+        (true, false) => (t.ready, theme.accent),
+        (true, true) => (t.notified, theme.accent),
+    };
     let remove = div()
-        .id(("remove-task", id))
+        .id(("remove-task", trigger as usize))
         .size(px(24.))
         .flex()
         .items_center()
@@ -28,7 +37,8 @@ fn task_row(
         .cursor_pointer().active(|style| style.opacity(0.75))
         .hover(move |style| style.bg(theme.border))
         .on_click(cx.listener(move |this, _, _, cx| {
-            this.tasks.retain(|task| task.id != id);
+            this.tasks.retain(|task| task.trigger != trigger);
+            background::withdraw_battery_warning(trigger, cx);
             cx.notify();
         }))
         .child(svg().path("icons/close.svg").size(px(16.)).text_color(theme.muted));
@@ -44,7 +54,7 @@ fn task_row(
         .border_color(theme.border)
         .bg(theme.bg)
         .text_size(px(13.))
-        .child(svg().path(task.icon).size(px(16.)).flex_none().text_color(tint))
+        .child(svg().path(trigger.icon()).size(px(16.)).flex_none().text_color(tint))
         .child(
             div()
                 .flex_1()
@@ -57,8 +67,8 @@ fn task_row(
             div()
                 .text_size(px(13.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.accent)
-                .child(t.ready),
+                .text_color(status_color)
+                .child(status),
         )
         .child(remove)
 }
@@ -70,7 +80,7 @@ fn empty_row(theme: Theme, lang: Lang, cx: &mut Context<PeaSystem>) -> Div {
         .text_color(theme.accent)
         .cursor_pointer().active(|style| style.opacity(0.75))
         .on_click(cx.listener(|this, _, _, cx| {
-            this.tasks = sample_tasks();
+            this.tasks = default_tasks();
             cx.notify();
         }))
         .child(t.restore);
@@ -102,7 +112,14 @@ pub fn task_list(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) -
         .border_color(theme.border)
         .text_color(theme.muted)
         .hover(move |style| style.border_color(theme.accent))
-        .tooltip(ui::tooltip(lang.text().tasks_help, theme, lang))
+        .tooltip(ui::tooltip(
+            lang.text()
+                .tasks_help
+                .replace("{full}", &BATTERY_FULL.to_string())
+                .replace("{critical}", &BATTERY_CRITICAL.to_string()),
+            theme,
+            lang,
+        ))
         .child("?");
 
     let title = div()
@@ -123,7 +140,13 @@ pub fn task_list(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) -
     let list = if state.tasks.is_empty() {
         list.child(empty_row(theme, lang, cx))
     } else {
-        list.children(state.tasks.iter().map(|&task| task_row(task, theme, lang, cx)))
+        let has_battery = state.battery.is_some();
+        list.children(
+            state
+                .tasks
+                .iter()
+                .map(|&task| task_row(task, has_battery, theme, lang, cx)),
+        )
     };
 
     div()

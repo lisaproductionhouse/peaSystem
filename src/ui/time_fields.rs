@@ -1,5 +1,5 @@
 use gpui::{
-    Context, Div, FontWeight, KeyDownEvent, MouseButton, ScrollWheelEvent, div, prelude::*, px,
+    Context, Div, FontWeight, KeyDownEvent, MouseButton, ScrollEvent, div, prelude::*, px,
 };
 
 use crate::{app::PeaSystem, theme::Theme};
@@ -33,7 +33,7 @@ pub fn time_fields(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>)
                     cx.notify();
                 }
             }))
-            .on_scroll_wheel(cx.listener(move |this, event: &ScrollWheelEvent, _, cx| {
+            .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
                 let delta = event.delta.pixel_delta(px(20.)).y;
                 if delta != px(0.) {
                     this.time.step(i, delta > px(0.));

@@ -5,6 +5,7 @@ mod assets;
 mod background;
 mod i18n;
 mod model;
+mod settings;
 mod system;
 mod theme;
 mod ui;
@@ -17,9 +18,11 @@ const APP_ID: &str = "peaSystem";
 
 fn main() {
     let dry_run = std::env::args().any(|arg| arg == "--dry-run");
+    // Passed by the "start with Windows" entry: begin in the tray.
+    let hidden = std::env::args().any(|arg| arg == "--hidden");
     // A test run gets its own slot, so it can sit next to the real app.
     let slot = if dry_run { "peaSystem-dry-run" } else { APP_ID };
-    let Some(instance) = system::Instance::claim(slot) else {
+    let Some(instance) = system::Instance::claim(slot, !hidden) else {
         return;
     };
 
@@ -32,6 +35,8 @@ fn main() {
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(620.), px(520.))),
+                show: !hidden,
+                focus: !hidden,
                 titlebar: Some(TitlebarOptions {
                     title: Some("peaSystem".into()),
                     appears_transparent: true,
@@ -41,12 +46,14 @@ fn main() {
             },
             move |window, cx| {
                 cx.new(|cx| {
-                    background::start(instance, window, cx);
+                    background::start(instance, hidden, window, cx);
                     app::PeaSystem::new(window, cx, dry_run)
                 })
             },
         )
         .detach_and_log_err(cx);
-        cx.activate(true);
+        if !hidden {
+            cx.activate(true);
+        }
     });
 }

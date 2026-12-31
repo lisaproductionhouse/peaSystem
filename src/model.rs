@@ -1,7 +1,8 @@
 //! App state and time arithmetic. Nothing here touches the PC.
 use chrono::{DateTime, Local, TimeDelta};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Action {
     Shutdown,
     Restart,
@@ -105,18 +106,83 @@ impl TimeInput {
     }
 }
 
+/// Charge at which the "full" warning goes out, while the charger is in.
+pub const BATTERY_FULL: u8 = 85;
+/// Charge at which the "critical" warning goes out, while on battery.
+pub const BATTERY_CRITICAL: u8 = 15;
+
 #[derive(Clone, Copy)]
-pub struct BackgroundTask {
-    pub id: usize,
-    pub icon: &'static str,
-    pub critical: bool,
+pub struct Battery {
+    pub percent: u8,
+    pub plugged_in: bool,
 }
 
-pub fn sample_tasks() -> Vec<BackgroundTask> {
-    vec![
-        BackgroundTask { id: 0, icon: "icons/battery-low.svg", critical: true },
-        BackgroundTask { id: 1, icon: "icons/battery-full.svg", critical: false },
-    ]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum Trigger {
+    BatteryFull,
+    BatteryCritical,
+}
+
+impl Trigger {
+    pub fn icon(self) -> &'static str {
+        match self {
+            Self::BatteryFull => "icons/battery-full.svg",
+            Self::BatteryCritical => "icons/battery-low.svg",
+        }
+    }
+
+    fn holds(self, battery: Battery) -> bool {
+        match self {
+            Self::BatteryFull => battery.plugged_in && battery.percent >= BATTERY_FULL,
+            Self::BatteryCritical => !battery.plugged_in && battery.percent <= BATTERY_CRITICAL,
+        }
+    }
+
+    /// A warning goes out once, then waits for the charger to be pulled or put
+    /// back, so a charge hovering around the threshold does not repeat it.
+    fn rearms(self, battery: Battery) -> bool {
+        match self {
+            Self::BatteryFull => !battery.plugged_in,
+            Self::BatteryCritical => battery.plugged_in,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct BackgroundTask {
+    pub trigger: Trigger,
+    /// Set while its warning is out.
+    pub fired: bool,
+}
+
+/// What a battery reading did to a task.
+#[derive(Debug, PartialEq)]
+pub enum TaskChange {
+    Fired,
+    Rearmed,
+}
+
+impl BackgroundTask {
+    pub fn observe(&mut self, battery: Battery) -> Option<TaskChange> {
+        if self.fired && self.trigger.rearms(battery) {
+            self.fired = false;
+            Some(TaskChange::Rearmed)
+        } else if !self.fired && self.trigger.holds(battery) {
+            self.fired = true;
+            Some(TaskChange::Fired)
+        } else {
+            None
+        }
+    }
+}
+
+pub fn default_tasks() -> Vec<BackgroundTask> {
+    [Trigger::BatteryCritical, Trigger::BatteryFull]
+        .map(|trigger| BackgroundTask {
+            trigger,
+            fired: false,
+        })
+        .to_vec()
 }
 
 /// How late a timer may still run. Any later means the PC slept through it.
@@ -238,5 +304,29 @@ mod tests {
 
         let short = Countdown::new(Action::Shutdown, 300, start);
         assert!(!short.in_reminder_window(start));
+    }
+
+    #[test]
+    fn battery_warnings_fire_once_until_the_charger_changes() {
+        let battery = |percent, plugged_in| Battery {
+            percent,
+            plugged_in,
+        };
+        let [mut low, mut full]: [BackgroundTask; 2] =
+            default_tasks().try_into().ok().unwrap();
+
+        assert_eq!(full.observe(battery(90, false)), None);
+        assert_eq!(full.observe(battery(84, true)), None);
+        assert_eq!(full.observe(battery(85, true)), Some(TaskChange::Fired));
+        assert_eq!(full.observe(battery(84, true)), None);
+        assert_eq!(full.observe(battery(85, true)), None);
+        assert_eq!(full.observe(battery(85, false)), Some(TaskChange::Rearmed));
+        assert_eq!(full.observe(battery(85, true)), Some(TaskChange::Fired));
+
+        assert_eq!(low.observe(battery(16, false)), None);
+        assert_eq!(low.observe(battery(15, true)), None);
+        assert_eq!(low.observe(battery(15, false)), Some(TaskChange::Fired));
+        assert_eq!(low.observe(battery(14, false)), None);
+        assert_eq!(low.observe(battery(14, true)), Some(TaskChange::Rearmed));
     }
 }

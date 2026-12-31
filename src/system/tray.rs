@@ -4,13 +4,14 @@ use std::cell::RefCell;
 
 use tray_icon::{
     Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
-    menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSMICON};
 
 pub enum TrayCommand {
     Open,
     Cancel,
+    ToggleAutostart,
     Quit,
 }
 
@@ -21,6 +22,9 @@ pub struct TrayLabels {
     pub open: &'static str,
     pub cancel: &'static str,
     pub quit: &'static str,
+    pub autostart: &'static str,
+    /// Ticks "start with Windows".
+    pub autostart_on: bool,
     /// Greys out "cancel" while nothing is counting down.
     pub can_cancel: bool,
 }
@@ -29,6 +33,7 @@ pub struct Tray {
     icon: TrayIcon,
     open: MenuItem,
     cancel: MenuItem,
+    autostart: CheckMenuItem,
     quit: MenuItem,
     shown: RefCell<TrayLabels>,
 }
@@ -38,10 +43,18 @@ impl Tray {
     pub fn new(labels: TrayLabels) -> Option<Self> {
         let open = MenuItem::new(labels.open, true, None);
         let cancel = MenuItem::new(labels.cancel, labels.can_cancel, None);
+        let autostart = CheckMenuItem::new(labels.autostart, true, labels.autostart_on, None);
         let quit = MenuItem::new(labels.quit, true, None);
         let menu = Menu::new();
-        menu.append_items(&[&open, &cancel, &PredefinedMenuItem::separator(), &quit])
-            .ok()?;
+        menu.append_items(&[
+            &open,
+            &cancel,
+            &PredefinedMenuItem::separator(),
+            &autostart,
+            &PredefinedMenuItem::separator(),
+            &quit,
+        ])
+        .ok()?;
 
         let size = unsafe { GetSystemMetrics(SM_CXSMICON) } as u32;
         let icon = TrayIconBuilder::new()
@@ -57,6 +70,7 @@ impl Tray {
             icon,
             open,
             cancel,
+            autostart,
             quit,
             shown: RefCell::new(labels),
         })
@@ -66,10 +80,15 @@ impl Tray {
         // The tooltip changes every second during a countdown, the menu rarely.
         let mut shown = self.shown.borrow_mut();
         if shown.open != labels.open {
-            // The language changed, and with it all three items.
+            // The language changed, and with it every item.
             self.open.set_text(labels.open);
             self.cancel.set_text(labels.cancel);
+            self.autostart.set_text(labels.autostart);
             self.quit.set_text(labels.quit);
+        }
+        // A click flips the tick by itself, so follow what really took effect.
+        if self.autostart.is_checked() != labels.autostart_on {
+            self.autostart.set_checked(labels.autostart_on);
         }
         if shown.can_cancel != labels.can_cancel {
             self.cancel.set_enabled(labels.can_cancel);
@@ -97,6 +116,8 @@ impl Tray {
                 Some(TrayCommand::Open)
             } else if event.id == *self.cancel.id() {
                 Some(TrayCommand::Cancel)
+            } else if event.id == *self.autostart.id() {
+                Some(TrayCommand::ToggleAutostart)
             } else if event.id == *self.quit.id() {
                 Some(TrayCommand::Quit)
             } else {

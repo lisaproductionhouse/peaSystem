@@ -4,12 +4,14 @@
 use std::{rc::Rc, time::Duration};
 
 use chrono::{DateTime, Local};
-use gpui::{Context, SystemNotification, SystemNotificationAction, Window};
+use gpui::{
+    AnyWindowHandle, AsyncApp, Context, SystemNotification, SystemNotificationAction, Window,
+};
 
 use crate::{
     app::PeaSystem,
     i18n::Lang,
-    model::{Action, Countdown, Outcome},
+    model::{Action, Countdown, Outcome, Trigger},
     system::{Instance, NativeWindow, Tray, TrayCommand},
 };
 
@@ -21,11 +23,29 @@ const RESULT: &str = "result";
 /// The reminder's button.
 const CANCEL: &str = "cancel";
 
-pub fn start(instance: Instance, window: &mut Window, cx: &mut Context<PeaSystem>) {
-    let native = NativeWindow::of(window);
-    close_to_tray(native, window, cx);
-    answer_notifications(native, cx);
-    run(instance, native, cx);
+/// `hidden` says the window was created hidden, to start out in the tray.
+pub fn start(instance: Instance, hidden: bool, window: &mut Window, cx: &mut Context<PeaSystem>) {
+    let native = NativeWindow::of(window, !hidden);
+    let handle = window.window_handle();
+    close_to_tray(native.clone(), window, cx);
+    answer_notifications(native.clone(), handle, cx);
+    run(instance, hidden, native, handle, cx);
+}
+
+/// Brings the window up from the tray. Like the calls on `NativeWindow`, only
+/// for use between app updates.
+fn reveal(native: Option<&NativeWindow>, window: AnyWindowHandle, cx: &mut AsyncApp) {
+    if let Some(native) = native {
+        native.show();
+    }
+    // Places a window that started hidden, and takes the foreground.
+    window
+        .update(cx, |_, window, _| window.activate_window())
+        .ok();
+    if let Some(native) = native.cloned() {
+        // Queued behind that placement, in case it left the window hidden.
+        cx.spawn(async move |_| native.show()).detach();
+    }
 }
 
 /// Closing the window only hides it while there is something left to do.
@@ -35,9 +55,10 @@ fn close_to_tray(native: Option<NativeWindow>, window: &mut Window, cx: &mut Con
         let stays = this
             .update(cx, |this, _| this.stays_in_tray())
             .unwrap_or(false);
-        match native {
+        match &native {
             Some(native) if stays => {
                 // Later, outside this update: see `NativeWindow`.
+                let native = native.clone();
                 cx.spawn(async move |_| native.hide()).detach();
                 false
             }
@@ -47,27 +68,44 @@ fn close_to_tray(native: Option<NativeWindow>, window: &mut Window, cx: &mut Con
 }
 
 /// A click on the notification opens the window; its button cancels.
-fn answer_notifications(native: Option<NativeWindow>, cx: &mut Context<PeaSystem>) {
+fn answer_notifications(
+    native: Option<NativeWindow>,
+    window: AnyWindowHandle,
+    cx: &mut Context<PeaSystem>,
+) {
     let this = cx.weak_entity();
     cx.on_system_notification_response(move |response, cx| {
         if response.action_id.as_deref() == Some(CANCEL) {
             this.update(cx, |this, cx| this.cancel(cx)).ok();
-        } else if let Some(native) = native {
-            cx.spawn(async move |_| native.reveal()).detach();
+        } else {
+            let native = native.clone();
+            cx.spawn(async move |cx| reveal(native.as_ref(), window, cx))
+                .detach();
         }
     });
 }
 
-fn run(instance: Instance, native: Option<NativeWindow>, cx: &mut Context<PeaSystem>) {
+fn run(
+    instance: Instance,
+    hidden: bool,
+    native: Option<NativeWindow>,
+    window: AnyWindowHandle,
+    cx: &mut Context<PeaSystem>,
+) {
     cx.spawn(async move |this, cx| {
         // Calls into the tray pump window messages as well, so like those of
         // `NativeWindow` they are all made between updates.
         let Ok(labels) = this.update(cx, |this, _| this.tray_labels()) else {
             return;
         };
-        if let Some(tray) = Tray::new(labels) {
-            this.update(cx, |this, _| this.tray = Some(Rc::new(tray)))
-                .ok();
+        match Tray::new(labels) {
+            Some(tray) => {
+                this.update(cx, |this, _| this.tray = Some(Rc::new(tray)))
+                    .ok();
+            }
+            // Without a tray, nothing else could bring a hidden window up.
+            None if hidden => reveal(native.as_ref(), window, cx),
+            None => {}
         }
 
         loop {
@@ -84,10 +122,9 @@ fn run(instance: Instance, native: Option<NativeWindow>, cx: &mut Context<PeaSys
             }
             for command in commands {
                 match command {
-                    TrayCommand::Open => {
-                        if let Some(native) = native {
-                            native.reveal();
-                        }
+                    TrayCommand::Open => reveal(native.as_ref(), window, cx),
+                    TrayCommand::ToggleAutostart => {
+                        this.update(cx, |this, _| this.toggle_autostart()).ok();
                     }
                     TrayCommand::Cancel => {
                         this.update(cx, |this, cx| this.cancel(cx)).ok();
@@ -133,6 +170,32 @@ pub fn remind(countdown: Countdown, now: DateTime<Local>, lang: Lang, cx: &mut C
 
 pub fn withdraw_reminder(cx: &mut Context<PeaSystem>) {
     cx.dismiss_system_notification(REMINDER).detach();
+}
+
+pub fn warn_battery(trigger: Trigger, percent: u8, lang: Lang, cx: &mut Context<PeaSystem>) {
+    let t = lang.text();
+    let (title, body) = match trigger {
+        Trigger::BatteryFull => (t.full_title, t.full_body),
+        Trigger::BatteryCritical => (t.critical_title, t.critical_body),
+    };
+    cx.show_system_notification(SystemNotification {
+        tag: battery_tag(trigger).into(),
+        title: title.replace("{percent}", &percent.to_string()).into(),
+        body: body.into(),
+        actions: Vec::new(),
+    });
+}
+
+pub fn withdraw_battery_warning(trigger: Trigger, cx: &mut Context<PeaSystem>) {
+    cx.dismiss_system_notification(battery_tag(trigger))
+        .detach();
+}
+
+fn battery_tag(trigger: Trigger) -> &'static str {
+    match trigger {
+        Trigger::BatteryFull => "battery-full",
+        Trigger::BatteryCritical => "battery-critical",
+    }
 }
 
 /// Says when a timer did not do its job, as the window may well be hidden.
