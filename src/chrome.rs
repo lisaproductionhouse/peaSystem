@@ -139,6 +139,26 @@ pub fn name_order(name: &str) -> impl Ord + use<> {
     parts
 }
 
+/// Whether a window with this taskbar identity is a browser window of the
+/// profile in `folder`. Chrome gives each profile its own, such as
+/// `Chrome.UserData.Profile3`, and leaves out the default profile. A per-user
+/// install adds some letters after `Chrome`.
+pub fn is_profile_window(app_id: &str, folder: &str) -> bool {
+    // Installed web apps put a `_crx_` name there, which fails this.
+    let is_browser = |base: &str| {
+        base == "Chrome"
+            || base.strip_prefix("Chrome.").is_some_and(|user| {
+                !user.is_empty() && user.chars().all(|c| c.is_ascii_alphanumeric())
+            })
+    };
+    let own: String = format!(".UserData.{folder}")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '.')
+        .collect();
+    let named = app_id.strip_suffix(&own).is_some_and(is_browser);
+    named || (folder == "Default" && is_browser(app_id))
+}
+
 #[derive(Clone, Copy, Default)]
 pub struct ProfileSize {
     /// Everything in the profile, to sort and pick profiles by.
@@ -281,6 +301,19 @@ fn is_link(metadata: &fs::Metadata) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chrome_windows_are_matched_to_their_profile() {
+        let matches = is_profile_window;
+        assert!(matches("Chrome.UserData.Profile11", "Profile 11"));
+        assert!(!matches("Chrome.UserData.Profile11", "Profile 1"));
+        assert!(!matches("Chrome.UserData.Profile11", "Default"));
+        assert!(matches("Chrome", "Default"));
+        assert!(matches("Chrome.ABC234.UserData.Profile3", "Profile 3"));
+        assert!(matches("Chrome.ABC234", "Default"));
+        assert!(!matches("Chrome._crx_abc.UserData.Profile3", "Profile 3"));
+        assert!(!matches("MSEdge", "Default"));
+    }
 
     fn write(root: &Path, file: &str, bytes: usize) {
         let path = root.join(file);

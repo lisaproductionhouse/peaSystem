@@ -5,7 +5,9 @@ use std::{path::PathBuf, process::Command};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, WPARAM},
+        Storage::EnhancedStorage::PKEY_AppUserModel_ID,
         System::{
+            Com::StructuredStorage::PropVariantToBSTR,
             Diagnostics::ToolHelp::{
                 CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
                 TH32CS_SNAPPROCESS,
@@ -17,21 +19,68 @@ use windows::{
                 TerminateProcess,
             },
         },
-        UI::WindowsAndMessaging::{
-            EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible,
-            PostMessageW, WM_CLOSE,
+        UI::{
+            Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow},
+            WindowsAndMessaging::{
+                EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsIconic,
+                IsWindowVisible, PostMessageW, SW_RESTORE, SetForegroundWindow, ShowWindowAsync,
+                WM_CLOSE,
+            },
         },
     },
     core::{BOOL, Owned, PWSTR},
 };
 
+use super::com::Com;
+use crate::chrome::is_profile_window;
+
 pub fn chrome_running() -> bool {
     !chrome_processes().is_empty()
 }
 
-/// Opens a window of the profile in this folder, in the running Chrome or a
-/// new one.
+/// Brings the profile's window to the front, or opens one if it has none.
+///
+/// Asks other processes' windows through COM: call it off the UI thread.
 pub fn open_chrome_profile(folder: &str) -> bool {
+    match profile_window(folder) {
+        Some(window) => {
+            bring_forward(window);
+            true
+        }
+        None => launch(folder),
+    }
+}
+
+/// The browser window of the profile that was used last, if one is open.
+fn profile_window(folder: &str) -> Option<HWND> {
+    let _com = Com::init();
+    // Windows come front to back.
+    chrome_windows()
+        .into_iter()
+        .find(|&window| app_id(window).is_some_and(|id| is_profile_window(&id, folder)))
+}
+
+/// The taskbar identity Chrome gives a window, which names its profile.
+fn app_id(window: HWND) -> Option<String> {
+    unsafe {
+        let store: IPropertyStore = SHGetPropertyStoreForWindow(window).ok()?;
+        let value = store.GetValue(&PKEY_AppUserModel_ID).ok()?;
+        PropVariantToBSTR(&value).ok().map(|id| id.to_string())
+    }
+}
+
+fn bring_forward(window: HWND) {
+    unsafe {
+        if IsIconic(window).as_bool() {
+            // Async, so that a hung Chrome cannot hang this app.
+            let _ = ShowWindowAsync(window, SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(window);
+    }
+}
+
+/// Opens a window of the profile, in the running Chrome or a new one.
+fn launch(folder: &str) -> bool {
     chrome_program().is_some_and(|chrome| {
         let switch = format!("--profile-directory={folder}");
         Command::new(chrome).arg(switch).spawn().is_ok()

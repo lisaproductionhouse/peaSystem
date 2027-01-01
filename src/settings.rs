@@ -1,4 +1,5 @@
-//! What is remembered between runs, as JSON in `%APPDATA%\peaSystem`.
+//! What is remembered between runs, as JSON next to the program, so that its
+//! folder can be carried around.
 
 use std::{
     fs, io,
@@ -40,9 +41,32 @@ impl Default for Settings {
     }
 }
 
+/// The folder of the program, which holds everything the app keeps.
+pub fn app_folder() -> Option<PathBuf> {
+    Some(std::env::current_exe().ok()?.parent()?.to_path_buf())
+}
+
 pub fn path() -> Option<PathBuf> {
+    Some(app_folder()?.join("peaSystem.json"))
+}
+
+/// Where earlier versions kept the settings.
+pub fn old_path() -> Option<PathBuf> {
     let data = std::env::var_os("APPDATA")?;
     Some(PathBuf::from(data).join("peaSystem").join("settings.json"))
+}
+
+/// Brings the settings of an earlier version to `path`. A file already there
+/// wins.
+pub fn migrate(old: &Path, path: &Path, remove_old: bool) {
+    if path.exists() || fs::copy(old, path).is_err() || !remove_old {
+        return;
+    }
+    let _ = fs::remove_file(old);
+    // Only goes if nothing else is in it.
+    if let Some(folder) = old.parent() {
+        let _ = fs::remove_dir(folder);
+    }
 }
 
 /// The defaults when there is no file yet or it cannot be read.
@@ -92,6 +116,19 @@ mod tests {
 
         fs::write(&path, b"not json").unwrap();
         assert!(load(&path) == Settings::default());
+
+        // The settings of an earlier version move over once.
+        let old = folder.join("old").join("settings.json");
+        let new = folder.join("new.json");
+        save(&old, &changed).unwrap();
+        migrate(&old, &new, false);
+        assert!(load(&new) == changed && old.exists());
+        fs::remove_file(&new).unwrap();
+        migrate(&old, &new, true);
+        assert!(load(&new) == changed && !folder.join("old").exists());
+        save(&old, &Settings::default()).unwrap();
+        migrate(&old, &new, true);
+        assert!(load(&new) == changed && old.exists());
         fs::remove_dir_all(folder).unwrap();
     }
 }

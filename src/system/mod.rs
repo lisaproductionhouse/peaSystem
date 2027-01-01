@@ -4,6 +4,7 @@ mod audio;
 mod autostart;
 mod battery;
 mod chrome;
+mod com;
 mod instance;
 mod power;
 mod toast;

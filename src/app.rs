@@ -58,6 +58,8 @@ pub struct PeaSystem {
     /// Whether this copy starts with Windows.
     autostart: bool,
     settings_path: Option<PathBuf>,
+    /// Whether a failed save has been reported.
+    warned_unsaved: bool,
     /// The settings as last written there.
     saved: Settings,
     pub reminder: bool,
@@ -74,6 +76,11 @@ impl PeaSystem {
         window.focus(&root, cx);
 
         let settings_path = settings::path();
+        if let (Some(old), Some(path)) = (settings::old_path(), &settings_path) {
+            // A debug build runs from `target`, so it leaves the file for the
+            // real app to take.
+            settings::migrate(&old, path, !cfg!(debug_assertions));
+        }
         let saved = settings_path
             .as_deref()
             .map_or_else(Settings::default, settings::load);
@@ -86,8 +93,8 @@ impl PeaSystem {
         let mut tasks = default_tasks();
         tasks.retain(|task| saved.tasks.contains(&task.trigger));
 
-        cx.on_app_quit(|this, _| {
-            this.persist();
+        cx.on_app_quit(|this, cx| {
+            this.persist(cx);
             async {}
         })
         .detach();
@@ -116,6 +123,7 @@ impl PeaSystem {
             tray: None,
             autostart: system::autostart_enabled(),
             settings_path,
+            warned_unsaved: false,
             reminder: saved.reminder,
             saved,
             swiped: 0.,
@@ -152,11 +160,11 @@ impl PeaSystem {
         }
         // The clock and the countdown move even when nothing else changes.
         cx.notify();
-        self.persist();
+        self.persist(cx);
     }
 
     /// Writes the settings out if anything in them has changed.
-    fn persist(&mut self) {
+    fn persist(&mut self, cx: &mut Context<Self>) {
         let settings = Settings {
             dark: self.dark,
             lang: self.lang,
@@ -169,9 +177,13 @@ impl PeaSystem {
         if settings == self.saved {
             return;
         }
-        if let Some(path) = &self.settings_path {
-            // The next change tries again, and nothing else depends on this.
-            settings::save(path, &settings).ok();
+        if let Some(path) = &self.settings_path
+            && settings::save(path, &settings).is_err()
+            && !self.warned_unsaved
+        {
+            // Most likely the app sits in a folder it may not write to.
+            self.warned_unsaved = true;
+            background::say(self.lang.text().save_failed, cx);
         }
         self.saved = settings;
     }
@@ -206,9 +218,18 @@ impl PeaSystem {
         // Chrome would get in the way of.
         if self.cleaner.stage.busy() {
             background::say(t.busy_cleaning, cx);
-        } else if !system::open_chrome_profile(folder) {
-            background::say(t.chrome_not_found, cx);
+            return;
         }
+        let folder = folder.to_string();
+        // Off the UI thread: finding the window goes through COM.
+        let opening = cx.background_spawn(async move { system::open_chrome_profile(&folder) });
+        cx.spawn(async move |this, cx| {
+            if !opening.await {
+                this.update(cx, |_, cx| background::say(t.chrome_not_found, cx))
+                    .ok();
+            }
+        })
+        .detach();
     }
 
     pub fn toggle_autostart(&mut self) {
