@@ -141,22 +141,17 @@ pub fn name_order(name: &str) -> impl Ord + use<> {
 
 /// Whether a window with this taskbar identity is a browser window of the
 /// profile in `folder`. Chrome gives each profile its own, such as
-/// `Chrome.UserData.Profile3`, and leaves out the default profile. A per-user
-/// install adds some letters after `Chrome`.
+/// `Chrome.UserData.Profile3`, and leaves out the default profile.
 pub fn is_profile_window(app_id: &str, folder: &str) -> bool {
-    // Installed web apps put a `_crx_` name there, which fails this.
-    let is_browser = |base: &str| {
-        base == "Chrome"
-            || base.strip_prefix("Chrome.").is_some_and(|user| {
-                !user.is_empty() && user.chars().all(|c| c.is_ascii_alphanumeric())
-            })
-    };
+    // Installed web apps have `_crx_` identities of their own.
+    if !app_id.starts_with("Chrome") || app_id.contains("_crx_") {
+        return false;
+    }
     let own: String = format!(".UserData.{folder}")
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '.')
         .collect();
-    let named = app_id.strip_suffix(&own).is_some_and(is_browser);
-    named || (folder == "Default" && is_browser(app_id))
+    app_id.ends_with(&own) || (folder == "Default" && !app_id.contains(".UserData."))
 }
 
 #[derive(Clone, Copy, Default)]

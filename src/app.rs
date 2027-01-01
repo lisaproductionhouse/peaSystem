@@ -221,10 +221,11 @@ impl PeaSystem {
             return;
         }
         let folder = folder.to_string();
-        // Off the UI thread: finding the window goes through COM.
-        let opening = cx.background_spawn(async move { system::open_chrome_profile(&folder) });
+        // After this update, on the UI thread: see `open_chrome_profile`.
         cx.spawn(async move |this, cx| {
-            if !opening.await {
+            let (opened, report) = system::open_chrome_profile(&folder);
+            write_log(&report);
+            if !opened {
                 this.update(cx, |_, cx| background::say(t.chrome_not_found, cx))
                     .ok();
             }
@@ -496,4 +497,15 @@ impl Render for PeaSystem {
 
 fn named_pins(folders: &[String]) -> Vec<(String, String)> {
     chrome::user_data_dir().map_or_else(Vec::new, |data| chrome::named_profiles(&data, folders))
+}
+
+/// The last attempt to open a profile, to trace one that goes wrong.
+fn write_log(report: &str) {
+    let Some(folder) = settings::app_folder() else {
+        return;
+    };
+    let program = std::env::current_exe().unwrap_or_default();
+    let text = format!("{}\n{report}", program.display());
+    // Only a help with faults: nothing depends on it.
+    std::fs::write(folder.join("peaSystem.log"), text).ok();
 }
