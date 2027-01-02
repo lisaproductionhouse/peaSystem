@@ -22,9 +22,9 @@ use windows::{
         UI::{
             Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow},
             WindowsAndMessaging::{
-                EnumWindows, GW_OWNER, GetClassNameW, GetWindow, GetWindowThreadProcessId,
-                IsIconic, IsWindowVisible, PostMessageW, SW_RESTORE, SetForegroundWindow,
-                ShowWindowAsync, WM_CLOSE,
+                EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsIconic,
+                IsWindowVisible, PostMessageW, SW_RESTORE, SetForegroundWindow, ShowWindowAsync,
+                WM_CLOSE,
             },
         },
     },
@@ -40,67 +40,44 @@ pub fn chrome_running() -> bool {
 
 /// Brings the profile's window to the front, or opens one if it has none.
 ///
-/// Returns whether that worked, and an account of what was found for the log.
-/// Call it between app updates, as it reaches into other processes' windows.
-pub fn open_chrome_profile(folder: &str) -> (bool, String) {
+/// Call it between app updates, as it reaches into other processes' windows;
+/// the same goes for `chrome_window_ids`.
+pub fn open_chrome_profile(folder: &str) -> bool {
     let _com = Com::init();
-    let mut report = format!(
-        "profile folder: {folder}\nChrome processes: {}\n",
-        chrome_processes().len()
-    );
-    let mut target = None;
     // Front to back, so the first match is the window used last.
-    for window in all_chrome_windows() {
-        let (class, shown) = (class_name(window), is_shown(window));
-        if !shown && !class.starts_with("Chrome_WidgetWin") {
-            continue;
-        }
-        let app_id = app_id(window);
-        let matches = shown
-            && app_id
-                .as_ref()
-                .is_ok_and(|id| is_profile_window(id, folder));
-        let mark = if matches { "  <- match" } else { "" };
-        report.push_str(&format!(
-            "window {:?} class={class} shown={shown} app_id={app_id:?}{mark}\n",
-            window.0
-        ));
-        if matches && target.is_none() {
-            target = Some(window);
-        }
-    }
-
-    let done = match target {
+    let open = chrome_windows()
+        .into_iter()
+        .find(|&window| app_id(window).is_some_and(|id| is_profile_window(&id, folder)));
+    match open {
         Some(window) => {
-            let raised = bring_forward(window);
-            report.push_str(&format!("brought to the front: {raised}\n"));
+            bring_forward(window);
             true
         }
-        None => {
-            let launched = launch(folder);
-            report.push_str(&format!("no window matched, launched Chrome: {launched}\n"));
-            launched
-        }
-    };
-    (done, report)
-}
-
-/// The taskbar identity Chrome gives a window, which names its profile.
-fn app_id(window: HWND) -> windows::core::Result<String> {
-    unsafe {
-        let store: IPropertyStore = SHGetPropertyStoreForWindow(window)?;
-        let value = store.GetValue(&PKEY_AppUserModel_ID)?;
-        Ok(PropVariantToBSTR(&value)?.to_string())
+        None => launch(folder),
     }
 }
 
-fn bring_forward(window: HWND) -> bool {
+/// The taskbar identities of Chrome's windows, which name their profiles.
+pub fn chrome_window_ids() -> Vec<String> {
+    let _com = Com::init();
+    chrome_windows().into_iter().filter_map(app_id).collect()
+}
+
+fn app_id(window: HWND) -> Option<String> {
+    unsafe {
+        let store: IPropertyStore = SHGetPropertyStoreForWindow(window).ok()?;
+        let value = store.GetValue(&PKEY_AppUserModel_ID).ok()?;
+        PropVariantToBSTR(&value).ok().map(|id| id.to_string())
+    }
+}
+
+fn bring_forward(window: HWND) {
     unsafe {
         if IsIconic(window).as_bool() {
             // Async, so that a hung Chrome cannot hang this app.
             let _ = ShowWindowAsync(window, SW_RESTORE);
         }
-        SetForegroundWindow(window).as_bool()
+        let _ = SetForegroundWindow(window);
     }
 }
 
@@ -151,28 +128,8 @@ pub fn end_chrome() {
     }
 }
 
-/// The windows of Chrome that a person sees.
+/// The windows of Chrome that a person sees, front to back.
 fn chrome_windows() -> Vec<HWND> {
-    let mut windows = all_chrome_windows();
-    windows.retain(|&window| is_shown(window));
-    windows
-}
-
-/// A window of its own on screen or minimised, not a menu or tooltip that
-/// another one owns.
-fn is_shown(window: HWND) -> bool {
-    let top = unsafe { GetWindow(window, GW_OWNER) }.is_err();
-    top && unsafe { IsWindowVisible(window) }.as_bool()
-}
-
-fn class_name(window: HWND) -> String {
-    let mut buffer = [0u16; 256];
-    let length = unsafe { GetClassNameW(window, &mut buffer) };
-    String::from_utf16_lossy(&buffer[..length.max(0) as usize])
-}
-
-/// Every top-level window of Chrome's processes, front to back.
-fn all_chrome_windows() -> Vec<HWND> {
     let mut search = (chrome_processes(), Vec::new());
     let pointer = LPARAM(&raw mut search as isize);
     unsafe { EnumWindows(Some(collect), pointer).ok() };
@@ -180,11 +137,13 @@ fn all_chrome_windows() -> Vec<HWND> {
 }
 
 unsafe extern "system" fn collect(window: HWND, search: LPARAM) -> BOOL {
-    // SAFETY: `all_chrome_windows` passes a pointer to this pair for the whole call.
+    // SAFETY: `chrome_windows` passes a pointer to this pair for the whole call.
     let (ids, found) = unsafe { &mut *(search.0 as *mut (Vec<u32>, Vec<HWND>)) };
     let mut id = 0;
     unsafe { GetWindowThreadProcessId(window, Some(&mut id)) };
-    if ids.contains(&id) {
+    // A window of its own, not a menu or tooltip that another one owns.
+    let top = unsafe { GetWindow(window, GW_OWNER) }.is_err();
+    if top && ids.contains(&id) && unsafe { IsWindowVisible(window) }.as_bool() {
         found.push(window);
     }
     true.into()

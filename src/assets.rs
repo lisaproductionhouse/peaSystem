@@ -14,10 +14,15 @@ macro_rules! icons {
         )),*];
     };
 }
-icons!("menu", "power", "alarm", "bolt", "grid", "moon", "sun", "restart", "lock", "laptop", "logout", "display-off", "mute", "pulse", "close", "battery-low", "battery-full", "minimize", "maximize", "broom", "check", "star", "star-filled");
+icons!("menu", "power", "alarm", "bolt", "grid", "moon", "sun", "restart", "lock", "laptop", "logout", "display-off", "mute", "pulse", "close", "battery-low", "battery-full", "minimize", "maximize", "broom", "check", "star", "star-filled", "settings", "invert", "chevron-up", "chevron-down");
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        // The header logo: the same picture as the program's icon.
+        if path == "logo.png" {
+            let logo = include_bytes!("../assets/logo-header.png");
+            return Ok(Some(Cow::Borrowed(logo.as_slice())));
+        }
         let found = ICONS.iter().find(|(p, _)| *p == path);
         Ok(found.map(|(_, bytes)| Cow::Borrowed(*bytes)))
     }

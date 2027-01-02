@@ -18,7 +18,8 @@ use crate::model::Action;
 pub use autostart::{autostart_enabled, set_autostart};
 pub use battery::read_battery;
 pub use chrome::{
-    chrome_has_windows, chrome_running, close_chrome_windows, end_chrome, open_chrome_profile,
+    chrome_has_windows, chrome_running, chrome_window_ids, close_chrome_windows, end_chrome,
+    open_chrome_profile,
 };
 pub use instance::Instance;
 pub use power::{KeepAwake, hibernate_available};

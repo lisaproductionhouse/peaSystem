@@ -13,7 +13,7 @@ use gpui::{Div, FontWeight, Stateful, div, prelude::*, px, rgb};
 pub use actions::action_grid;
 pub use bottom::bottom_bar;
 pub use cleaner::cleaner_view;
-pub use header::{header, lang_switch, view_buttons};
+pub use header::{header, settings_menu, view_buttons};
 pub use presets::preset_row;
 pub use tasks::task_list;
 pub use time_fields::time_fields;

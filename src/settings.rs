@@ -9,6 +9,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    cleaner::Order,
     i18n::Lang,
     model::{Action, Trigger},
 };
@@ -25,6 +26,8 @@ pub struct Settings {
     pub tasks: Vec<Trigger>,
     /// Folders of the pinned Chrome profiles.
     pub pinned: Vec<String>,
+    /// How the cleaner's list is sorted.
+    pub order: Order,
 }
 
 impl Default for Settings {
@@ -37,6 +40,7 @@ impl Default for Settings {
             reminder: true,
             tasks: vec![Trigger::BatteryCritical, Trigger::BatteryFull],
             pinned: Vec::new(),
+            order: Order::default(),
         }
     }
 }
@@ -90,6 +94,7 @@ pub fn save(path: &Path, settings: &Settings) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cleaner::SortBy;
 
     #[test]
     fn settings_survive_a_round_trip_and_bad_files_mean_defaults() {
@@ -105,6 +110,10 @@ mod tests {
             reminder: false,
             tasks: vec![Trigger::BatteryFull],
             pinned: vec!["Profile 3".into()],
+            order: Order {
+                by: SortBy::Name,
+                ascending: true,
+            },
         };
         save(&path, &changed).unwrap();
         save(&path, &changed).unwrap();

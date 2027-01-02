@@ -6,14 +6,12 @@ use gpui::{
 
 use crate::{
     app::PeaSystem,
-    cleaner::{Cleaner, Stage, Status, format_size},
+    cleaner::{Cleaner, Order, SortBy, Stage, Status, format_size},
     i18n::Lang,
     theme::Theme,
     ui,
 };
 
-/// The quick picks by profile size.
-const THRESHOLDS: [(u64, &str); 2] = [(500 << 20, "> 500 MB"), (1 << 30, "> 1 GB")];
 /// Width of the size columns, and of the pin and open buttons after them.
 const COLUMN: f32 = 72.;
 const ACTIONS: f32 = 84.;
@@ -30,7 +28,6 @@ pub fn cleaner_view(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>
         .px(px(12.))
         .pt(px(10.))
         .child(title_row(state, theme))
-        .child(chips(state, theme, cx))
         .child(list(state, theme, cx))
         .child(extras(state, theme, cx))
         .when(locked, |this| {
@@ -76,67 +73,6 @@ fn title_row(state: &PeaSystem, theme: Theme) -> Div {
         .child(status)
 }
 
-/// Same look as the time presets.
-fn chip(id: impl Into<ElementId>, label: &'static str, on: bool, theme: Theme) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex_1()
-        .h(px(32.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .border_1()
-        .border_color(if on { theme.accent } else { theme.border })
-        .bg(if on { theme.accent_soft } else { theme.surface })
-        .text_size(px(13.))
-        .text_color(if on { theme.accent } else { theme.text })
-        .cursor_pointer()
-        .active(|style| style.opacity(0.75))
-        .hover(move |style| style.border_color(theme.accent))
-        .child(label)
-}
-
-fn chips(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) -> Div {
-    let t = state.lang.text();
-    let cleaner = &state.cleaner;
-    let listed = cleaner.status == Status::Ready && !cleaner.rows.is_empty();
-    let all = cleaner.pick_shared && cleaner.rows.iter().all(|row| row.picked);
-    let none = !cleaner.pick_shared && cleaner.picked().next().is_none();
-
-    div()
-        .flex()
-        .gap(px(8.))
-        .child(
-            chip("pick-all", t.pick_all, listed && all, theme).on_click(cx.listener(
-                |this, _, _, cx| {
-                    this.cleaner.pick_all(true);
-                    cx.notify();
-                },
-            )),
-        )
-        .child(
-            chip("pick-none", t.pick_none, listed && none, theme).on_click(cx.listener(
-                |this, _, _, cx| {
-                    this.cleaner.pick_all(false);
-                    cx.notify();
-                },
-            )),
-        )
-        .children(THRESHOLDS.iter().enumerate().map(|(i, &(bytes, label))| {
-            let on =
-                listed && cleaner.picked().next().is_some() && cleaner.picks_larger_than(bytes);
-            chip(("pick-over", i), label, on, theme).on_click(cx.listener(move |this, _, _, cx| {
-                this.cleaner.pick_larger_than(bytes);
-                cx.notify();
-            }))
-        }))
-        .child(
-            chip("rescan", t.rescan, false, theme)
-                .on_click(cx.listener(|this, _, _, cx| this.scan_chrome(cx))),
-        )
-}
-
 fn checkbox(on: bool, theme: Theme) -> Div {
     div()
         .size(px(16.))
@@ -157,14 +93,14 @@ fn checkbox(on: bool, theme: Theme) -> Div {
         })
 }
 
-fn column(text: impl Into<SharedString>) -> Div {
+fn column(content: impl IntoElement) -> Div {
     div()
         .w(px(COLUMN))
         .flex_none()
         .flex()
         .justify_end()
         .text_size(px(12.))
-        .child(text.into())
+        .child(content)
 }
 
 /// A tickable line: name, account, total size, cache size and buttons.
@@ -231,6 +167,7 @@ fn profile_actions(
     let lang = state.lang;
     let t = lang.text();
     let pinned = state.cleaner.is_pinned(&folder);
+    let running = state.cleaner.is_open(&folder);
     let star = svg()
         .path(if pinned {
             "icons/star-filled.svg"
@@ -272,12 +209,68 @@ fn profile_actions(
         .cursor_pointer()
         .active(|style| style.opacity(0.75))
         .hover(move |style| style.border_color(theme.accent))
+        // Outlined in green while the profile has a window up.
+        .when(running, |this| this.border_2().border_color(theme.accent))
         .child(t.open_profile)
         .on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             this.open_profile(&folder, cx);
         }));
     actions().child(pin).child(open)
+}
+
+/// Sits over the boxes: ticks what is unticked and unticks the rest.
+fn invert_button(theme: Theme, lang: Lang, cx: &mut Context<PeaSystem>) -> Stateful<Div> {
+    div()
+        .id("invert")
+        .size(px(16.))
+        .flex_none()
+        .cursor_pointer()
+        .active(|style| style.opacity(0.6))
+        .tooltip(ui::tooltip(lang.text().invert_picks, theme, lang))
+        .child(
+            svg()
+                .path("icons/invert.svg")
+                .size(px(16.))
+                .text_color(theme.muted),
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.cleaner.invert_picks();
+            cx.notify();
+        }))
+}
+
+/// A column heading that sorts by its column, with an arrow while it does.
+fn sort_heading(
+    by: SortBy,
+    label: &'static str,
+    order: Order,
+    theme: Theme,
+    cx: &mut Context<PeaSystem>,
+) -> Stateful<Div> {
+    let on = order.by == by;
+    let arrow = if order.ascending {
+        "icons/chevron-up.svg"
+    } else {
+        "icons/chevron-down.svg"
+    };
+    div()
+        .id(("sort", by as usize))
+        .flex()
+        .items_center()
+        .gap(px(2.))
+        .text_size(px(12.))
+        .text_color(if on { theme.text } else { theme.muted })
+        .cursor_pointer()
+        .hover(move |style| style.text_color(theme.accent))
+        .child(label)
+        .when(on, |this| {
+            this.child(svg().path(arrow).size(px(12.)).text_color(theme.text))
+        })
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.cleaner.sort_on(by);
+            cx.notify();
+        }))
 }
 
 fn list(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) -> Stateful<Div> {
@@ -318,16 +311,44 @@ fn list(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) -> Statefu
             .child(message);
     }
 
+    let order = cleaner.order;
     let heading = div()
         .flex_none()
         .flex()
+        .items_center()
         .gap(px(10.))
+        .h(px(30.))
         .px(px(10.))
-        .py(px(4.))
-        .text_color(theme.muted)
-        .child(div().flex_1().text_size(px(12.)).child(progress))
-        .child(column(t.column_total))
-        .child(column(t.column_cache))
+        .child(invert_button(theme, lang, cx))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(sort_heading(SortBy::Name, t.column_name, order, theme, cx))
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(theme.muted)
+                        .child(progress),
+                ),
+        )
+        .child(column(sort_heading(
+            SortBy::Total,
+            t.column_total,
+            order,
+            theme,
+            cx,
+        )))
+        .child(column(sort_heading(
+            SortBy::Cache,
+            t.column_cache,
+            order,
+            theme,
+            cx,
+        )))
         .child(actions());
 
     let profiles = cleaner.rows.iter().enumerate().map(|(i, row)| {
@@ -489,44 +510,47 @@ fn action_bar(state: &PeaSystem, theme: Theme, cx: &mut Context<PeaSystem>) -> D
     };
 
     match cleaner.stage {
-        Stage::Picking if cleaner.status != Status::Ready => bar,
         Stage::Picking => {
-            let bytes = cleaner.reclaimable();
-            let label = if bytes == 0 {
-                t.nothing_to_clean.to_string()
-            } else {
-                t.clean.replace("{size}", &size)
-            };
-            let button = div()
-                .id("clean")
+            let scanning = matches!(cleaner.status, Status::Scanning { .. });
+            let rescan = pill("rescan", t.rescan, false, theme)
                 .h(px(44.))
-                .px(px(28.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .bg(theme.accent)
-                .text_color(rgb(0xffffff))
-                .text_size(px(15.))
-                .font_weight(FontWeight::BOLD)
-                .when(bytes == 0, |this| this.opacity(0.5))
-                .when(bytes > 0, |this| {
-                    this.cursor_pointer()
-                        .active(|style| style.opacity(0.75))
-                        .on_click(cx.listener(|this, _, _, cx| this.request_clean(cx)))
-                })
-                .child(label);
-            let picked = t
-                .picked
-                .replace("{count}", &cleaner.picked().count().to_string());
-            bar.justify_between()
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(theme.muted)
-                        .child(picked),
-                )
-                .child(button)
+                .when(scanning, |this| this.opacity(0.5))
+                .when(!scanning, |this| {
+                    this.on_click(cx.listener(|this, _, _, cx| this.scan_chrome(cx)))
+                });
+            let mut buttons = div().flex().items_center().gap(px(8.)).child(rescan);
+            let mut summary = div().text_size(px(12.)).text_color(theme.muted);
+            if cleaner.status == Status::Ready {
+                let bytes = cleaner.reclaimable();
+                let label = if bytes == 0 {
+                    t.nothing_to_clean.to_string()
+                } else {
+                    t.clean.replace("{size}", &size)
+                };
+                let clean = div()
+                    .id("clean")
+                    .h(px(44.))
+                    .px(px(28.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(theme.accent)
+                    .text_color(rgb(0xffffff))
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::BOLD)
+                    .when(bytes == 0, |this| this.opacity(0.5))
+                    .when(bytes > 0, |this| {
+                        this.cursor_pointer()
+                            .active(|style| style.opacity(0.75))
+                            .on_click(cx.listener(|this, _, _, cx| this.request_clean(cx)))
+                    })
+                    .child(label);
+                buttons = buttons.child(clean);
+                let picked = cleaner.picked().count().to_string();
+                summary = summary.child(t.picked.replace("{count}", &picked));
+            }
+            bar.justify_between().child(summary).child(buttons)
         }
         Stage::Confirming => bar
             .child(message(warned(t.confirm.replace("{size}", &size))))

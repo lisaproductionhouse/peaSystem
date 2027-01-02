@@ -1,12 +1,12 @@
 //! What the cleaner screen shows, and which parts of it are picked.
 
-use std::{
-    cmp::Reverse,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
 
 use crate::chrome::{
-    AI_MODELS, PROFILE_CACHE, Profile, ProfileSize, SHARED_CACHE, WEB_APP_CACHE, name_order,
+    AI_MODELS, PROFILE_CACHE, Profile, ProfileSize, SHARED_CACHE, WEB_APP_CACHE, is_profile_window,
+    name_order,
 };
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -59,6 +59,29 @@ impl Stage {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum SortBy {
+    Name,
+    Total,
+    Cache,
+}
+
+/// How the profiles are ordered, within the pinned ones and the rest.
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Order {
+    pub by: SortBy,
+    pub ascending: bool,
+}
+
+impl Default for Order {
+    fn default() -> Self {
+        Self {
+            by: SortBy::Total,
+            ascending: false,
+        }
+    }
+}
+
 pub struct Row {
     pub profile: Profile,
     pub size: ProfileSize,
@@ -81,6 +104,9 @@ pub struct Cleaner {
     pub stage: Stage,
     /// Profile folders kept at the top of the list and offered in the tray.
     pub pinned: Vec<String>,
+    pub order: Order,
+    /// Taskbar identities of Chrome's windows, which name their profiles.
+    pub open_windows: Vec<String>,
 }
 
 impl Default for Cleaner {
@@ -96,6 +122,8 @@ impl Default for Cleaner {
             chrome_running: false,
             stage: Stage::Picking,
             pinned: Vec::new(),
+            order: Order::default(),
+            open_windows: Vec::new(),
         }
     }
 }
@@ -144,17 +172,32 @@ impl Cleaner {
         self.sort();
     }
 
-    /// Pinned profiles first, each group biggest first, then by name.
+    /// Pinned profiles first; each of the two groups in the chosen order.
     fn sort(&mut self) {
-        let pinned = &self.pinned;
-        self.rows.sort_by_cached_key(|row| {
-            let loose = !pinned.contains(&row.profile.folder);
-            (
-                loose,
-                Reverse(row.size.total),
-                name_order(&row.profile.name),
-            )
+        let (pinned, Order { by, ascending }) = (&self.pinned, self.order);
+        self.rows.sort_by(|a, b| {
+            let loose = |row: &Row| !pinned.contains(&row.profile.folder);
+            let names = || name_order(&a.profile.name).cmp(&name_order(&b.profile.name));
+            let chosen = match by {
+                SortBy::Name => names(),
+                SortBy::Total => a.size.total.cmp(&b.size.total),
+                SortBy::Cache => a.size.cache.cmp(&b.size.cache),
+            };
+            let chosen = if ascending { chosen } else { chosen.reverse() };
+            loose(a).cmp(&loose(b)).then(chosen).then_with(names)
         });
+    }
+
+    /// A click on a column heading: takes up that order, or turns it around.
+    pub fn sort_on(&mut self, by: SortBy) {
+        let ascending = if self.order.by == by {
+            !self.order.ascending
+        } else {
+            // Names from A, sizes from the biggest.
+            by == SortBy::Name
+        };
+        self.order = Order { by, ascending };
+        self.sort();
     }
 
     pub fn is_pinned(&self, folder: &str) -> bool {
@@ -170,29 +213,19 @@ impl Cleaner {
         self.sort();
     }
 
-    pub fn pick_all(&mut self, picked: bool) {
+    /// Ticks what is not ticked, and the other way round.
+    pub fn invert_picks(&mut self) {
         for row in &mut self.rows {
-            row.picked = picked;
+            row.picked = !row.picked;
         }
-        self.pick_shared = picked;
+        self.pick_shared = !self.pick_shared;
     }
 
-    /// Picks the profiles whose total size is over `bytes`.
-    pub fn pick_larger_than(&mut self, bytes: u64) {
-        // Until then some sizes are unknown.
-        if self.status != Status::Ready {
-            return;
-        }
-        for row in &mut self.rows {
-            row.picked = row.size.total > bytes;
-        }
-    }
-
-    /// Whether the picked profiles are exactly those over `bytes`.
-    pub fn picks_larger_than(&self, bytes: u64) -> bool {
-        self.rows
+    /// Whether a window of this profile is up.
+    pub fn is_open(&self, folder: &str) -> bool {
+        self.open_windows
             .iter()
-            .all(|row| row.picked == (row.size.total > bytes))
+            .any(|id| is_profile_window(id, folder))
     }
 
     pub fn picked(&self) -> impl Iterator<Item = &Row> {
@@ -296,8 +329,11 @@ mod tests {
         assert_eq!(cleaner.rows[0].profile.folder, "big");
         assert_eq!(cleaner.reclaimable(), 1 + 20 + 4);
 
-        cleaner.pick_larger_than(50);
-        assert!(cleaner.picks_larger_than(50));
+        // Everything starts ticked, so inverting unticks it all.
+        cleaner.invert_picks();
+        assert_eq!(cleaner.reclaimable(), 0);
+        cleaner.invert_picks();
+        cleaner.rows[1].picked = false;
         cleaner.pick_web_apps = true;
         cleaner.pick_ai = true;
         assert_eq!(cleaner.reclaimable(), 20 + 4 + 30 + 8);
@@ -316,10 +352,21 @@ mod tests {
         );
         assert!(!cleaner.rows[1].picked);
 
+        // Headings turn their order around; pinned profiles stay on top.
+        let first = |cleaner: &Cleaner| cleaner.rows[0].profile.folder.clone();
+        cleaner.sort_on(SortBy::Total);
+        assert_eq!(first(&cleaner), "small");
+        cleaner.sort_on(SortBy::Name);
+        assert_eq!(first(&cleaner), "big");
         cleaner.toggle_pin("small");
-        assert_eq!(cleaner.rows[0].profile.folder, "small");
+        assert_eq!(first(&cleaner), "small");
+        cleaner.sort_on(SortBy::Cache);
+        assert_eq!(first(&cleaner), "small");
         cleaner.toggle_pin("small");
-        assert_eq!(cleaner.rows[0].profile.folder, "big");
+        assert_eq!(first(&cleaner), "big");
+
+        cleaner.open_windows = vec!["Chrome.UserData.big".into()];
+        assert!(cleaner.is_open("big") && !cleaner.is_open("small"));
 
         assert_eq!(format_size(0, false), "0 MB");
         assert_eq!(format_size(1, false), "1 KB");

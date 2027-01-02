@@ -32,6 +32,8 @@ pub enum View {
 pub struct PeaSystem {
     pub view: View,
     pub cleaner: Cleaner,
+    /// Whether the settings card is showing.
+    pub settings_open: bool,
     ticks: u32,
     /// The clean-up under way, which dropping stops.
     pub cleaning: Option<Task<()>>,
@@ -101,8 +103,10 @@ impl PeaSystem {
 
         Self {
             view: View::Timer,
+            settings_open: false,
             cleaner: Cleaner {
                 pinned: saved.pinned.clone(),
+                order: saved.order,
                 ..Cleaner::default()
             },
             pinned_profiles: named_pins(&saved.pinned),
@@ -139,6 +143,7 @@ impl PeaSystem {
         // Every couple of seconds, and only while someone is looking.
         if self.view == View::Cleaner && self.ticks.is_multiple_of(10) {
             self.cleaner.chrome_running = system::chrome_running();
+            self.refresh_open_windows(cx);
             // Quit before being asked to: nothing is in the way any more.
             let asked = matches!(self.cleaner.stage, Stage::ChromeOpen { .. });
             if asked && !self.cleaner.chrome_running {
@@ -173,6 +178,7 @@ impl PeaSystem {
             reminder: self.reminder,
             tasks: self.tasks.iter().map(|task| task.trigger).collect(),
             pinned: self.cleaner.pinned.clone(),
+            order: self.cleaner.order,
         };
         if settings == self.saved {
             return;
@@ -194,6 +200,7 @@ impl PeaSystem {
         window.focus(&self.root, cx);
         if view == View::Cleaner {
             self.cleaner.chrome_running = system::chrome_running();
+            self.refresh_open_windows(cx);
             if self.cleaner.status == Status::Idle {
                 self.scan_chrome(cx);
             }
@@ -223,12 +230,24 @@ impl PeaSystem {
         let folder = folder.to_string();
         // After this update, on the UI thread: see `open_chrome_profile`.
         cx.spawn(async move |this, cx| {
-            let (opened, report) = system::open_chrome_profile(&folder);
-            write_log(&report);
-            if !opened {
+            if !system::open_chrome_profile(&folder) {
                 this.update(cx, |_, cx| background::say(t.chrome_not_found, cx))
                     .ok();
             }
+        })
+        .detach();
+    }
+
+    /// Finds the profiles with a window up, after this update, as that reaches
+    /// into other processes.
+    fn refresh_open_windows(&self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let ids = system::chrome_window_ids();
+            this.update(cx, |this, cx| {
+                this.cleaner.open_windows = ids;
+                cx.notify();
+            })
+            .ok();
         })
         .detach();
     }
@@ -389,11 +408,6 @@ impl Render for PeaSystem {
         let theme = Theme::new(self.dark);
         let t = self.lang.text();
         let running = self.is_running();
-        let toggle = cx.listener(|this: &mut Self, _, _, cx| {
-            this.dark = !this.dark;
-            cx.notify();
-        });
-
         let panel = div()
             .flex_1()
             .min_h(px(0.))
@@ -444,6 +458,10 @@ impl Render for PeaSystem {
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let timer = this.view == View::Timer;
                 match event.keystroke.key.as_str() {
+                    "escape" if this.settings_open => {
+                        this.settings_open = false;
+                        cx.notify();
+                    }
                     "escape" if timer => this.cancel(cx),
                     "enter" if timer => this.press_start(cx),
                     // Backs out of a question first, then leaves the screen.
@@ -475,9 +493,9 @@ impl Render for PeaSystem {
             .bg(theme.bg)
             .text_color(theme.text)
             .child({
-                let langs = ui::lang_switch(self.lang, theme, cx);
+                let settings = ui::settings_menu(self, theme, cx);
                 let views = ui::view_buttons(self.view, theme, cx);
-                ui::title_bar(theme, ui::header(theme, self.dark, toggle, langs, views))
+                ui::title_bar(theme, ui::header(theme, views, settings))
             })
             .child(
                 // Capped so a maximised window does not pull everything apart.
@@ -492,20 +510,27 @@ impl Render for PeaSystem {
                     .pb(px(10.))
                     .child(panel),
             )
+            // Under the settings card, so that a click elsewhere only closes it.
+            .when(self.settings_open, |root| {
+                root.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .occlude()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.settings_open = false;
+                                cx.notify();
+                            }),
+                        ),
+                )
+            })
     }
 }
 
 fn named_pins(folders: &[String]) -> Vec<(String, String)> {
     chrome::user_data_dir().map_or_else(Vec::new, |data| chrome::named_profiles(&data, folders))
-}
-
-/// The last attempt to open a profile, to trace one that goes wrong.
-fn write_log(report: &str) {
-    let Some(folder) = settings::app_folder() else {
-        return;
-    };
-    let program = std::env::current_exe().unwrap_or_default();
-    let text = format!("{}\n{report}", program.display());
-    // Only a help with faults: nothing depends on it.
-    std::fs::write(folder.join("peaSystem.log"), text).ok();
 }
